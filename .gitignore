@@ -1,0 +1,5 @@
+# clasp: which Apps Script project this folder is linked to, and sign-ins. Never commit these.
+.clasp.json
+.clasp.*.json
+.clasprc.json
+.DS_Store

@@ -1,0 +1,18 @@
+const ScriptApp={getProjectTriggers:()=>[],newTrigger:()=>({timeBased(){return this;},everyHours(){return this;},everyMinutes(){return this;},create(){}})};
+(function(){const rows=[HEADERS];let id=0;
+ const add=(email,k,o={})=>{for(let i=0;i<k;i++){const x=o.f?o.f(i):{};const l=['INBOX',...(x.star?['STARRED']:[]),...(x.imp?['IMPORTANT']:[]),...(x.unread===false?[]:['UNREAD'])].filter(v=>!(x.arch&&v==='INBOX'));
+  const r=Array(HEADERS.length).fill('');const s=(c,v)=>r[COL[c]]=v;id++;
+  s('id','19a'+String(id).padStart(13,'0'));s('threadId','19a'+String(id).padStart(13,'0'));s('date',new Date(Date.UTC(2026,5,1+id%28)));s('month','2026-06');s('weekday',1);s('hour',9);s('fromName',email.split('@')[0]);s('fromEmail',email);s('domain',email.split('@')[1]);s('to','me@x.com');s('subject',(o.subj||'Invoice')+' '+id);s('snippet','…');s('category',o.cat||'updates');s('labels',l.join('|'));s('unread',x.unread!==false);s('starred',!!x.star);s('important',!!x.imp);s('sent',false);s('hasUnsubscribe',o.news!==false);s('sizeKB',1);rows.push(r);}};
+ add('important@shop.com',5,{f:()=>({imp:true})});
+ add('starry@shop.com',4,{f:i=>({star:i===0})});
+ add('mixed@news.com',6,{f:i=>({arch:i<2})});
+ add('tiny@few.com',1);
+ add("x');window.HACKED=1;('@hostile.com",3);
+ add('a-very-long-newsletter-sender-name-that-goes-on@marketing.example.com',12);
+ add('secret@bank.de',3);
+ add('service@paypal.de',9,{news:false,f:i=>({unread:i>5,star:i===0})});add('versand@amazon.de',14,{news:false,subj:'Bestellung versendet',f:i=>({unread:i>9})});add('no-reply@login.io',5,{news:false,subj:'Verify your email'});add('praxis@doc.de',2,{news:false,subj:'Ihr Termin'});add('info@mystery.org',3,{news:false,subj:'Hello'});add('deals@promo.com',20,{subj:'Order now',cat:'promotions'});
+ add('style@fashion.com',90,{subj:'New arrivals',cat:'promotions'});add('otp@app.io',3,{news:false,subj:'Your login code'});rows.slice(-3).forEach((r,i)=>{r[COL.snippet]='Your code is 48291'+i;});
+ add('tickets@gigs.com',640,{subj:'Concert tickets 12 June 2026 no.'});add('hello@meet.org',34,{subj:'Webinar on 3 June 2026 no.',f:i=>({star:i===0})});add('page@only.org',4,{subj:'Weekly news'});add('stay@hotel.com',2,{news:false,subj:'Your booking 5 June 2026, invoice overdue, no.'});add('stay@hotel.com',1,{news:false,subj:'Your booking 5 June 2026 no.'});add('tickets@gigs.com',2,{subj:'Concert tickets 12 June 2031 no.'});
+ SHEETS.messages=new Sheet(rows);SHEETS.private=new Sheet([['h'],['bank.de']]);})();
+const CALLS=[];let DELAY=20;
+window.google={charts:{load(){},setOnLoadCallback(){}},script:{get run(){let ok,bad;const p=new Proxy({},{get:(_,k)=>k==='withSuccessHandler'?f=>(ok=f,p):k==='withFailureHandler'?f=>(bad=f,p):(...a)=>{CALLS.push(k);a=JSON.parse(JSON.stringify(a));setTimeout(()=>{let r;try{r=SERVER[k](...a);}catch(e){bad(e);return;}ok(JSON.parse(JSON.stringify(r??null)));},DELAY);}});return p;}}};

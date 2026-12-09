@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<script src="https://www.gstatic.com/charts/loader.js"></script>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f4; --surface-1: #ffffff; --surface-2: #f0f0ed; --border: #e4e4e0; --accent-bg: #eaf2fc;
+    --text-primary: #191919; --text-secondary: #666666; --link: #1a64b8;
+    --series-1: #257de0; --series-2: #f47230; --heat-rgb: 37,125,224;
+    --danger: #c62828; --ok: #1b7f2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2c2c2c; --accent-bg: #16263a;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --link: #7fb4f0;
+      --series-1: #338ced; --series-2: #e76624; --heat-rgb: 51,140,237;
+      --danger: #ef6b6b; --ok: #4cc361;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 16px 20px 96px; max-width: 1280px; margin: 0 auto; }
+  a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+  h1 { margin: 0; font-size: 20px; white-space: nowrap; }
+  h2 { margin: 0 0 10px; font-size: 15px; }
+  .muted { color: var(--text-secondary); }
+  .hint { color: var(--text-secondary); font-size: 12px; margin: -6px 0 10px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  nav { display: flex; gap: 2px; flex-wrap: wrap; }
+  nav button { background: none; border: 0; border-radius: 6px; color: var(--text-secondary); font: inherit; font-weight: 600; padding: 6px 10px; cursor: pointer; }
+  nav button.on { color: var(--text-primary); background: var(--accent-bg); }
+  .tab { display: none; } .tab.on { display: block; }
+
+  .progress { display: flex; align-items: center; gap: 12px; margin: 12px 0 14px; font-size: 13px; flex-wrap: wrap; }
+  .progress .bar { flex: 1 1 160px; max-width: 320px; height: 6px; background: var(--accent-bg); border-radius: 3px; overflow: hidden; }
+  .progress .bar > div { height: 100%; width: 0; background: var(--series-1); transition: width .4s; }
+  .progress .ptext { min-width: 0; overflow-wrap: anywhere; }
+
+  section, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+  .wide { grid-column: 1 / -1; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .card .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .card .l { color: var(--text-secondary); font-size: 12px; }
+  .chart { height: 260px; }
+
+  /* tables: fixed layout so long text truncates instead of overflowing */
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--border); vertical-align: middle;
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  td .line2 { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  td .line1 { overflow: hidden; text-overflow: ellipsis; }
+  .sortbtn { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; } .sortbtn:hover { text-decoration: underline; }
+  .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
+  tr.sel td { background: var(--accent-bg); }
+  .c-check { width: 34px; } .c-num { width: 72px; } .c-date { width: 96px; } .c-size { width: 84px; } .c-act { width: 150px; text-align: right; } .c-keep { width: 110px; }
+  input[type=checkbox] { width: 16px; height: 16px; margin: 0; vertical-align: middle; cursor: pointer; }
+  .tag { display: inline-block; font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; padding: 0 5px; margin-left: 4px; vertical-align: 1px; }
+  @media (max-width: 720px) {
+    .hide-sm { display: none; }
+    .c-check { width: 44px; } .c-num { width: 52px; } .c-act { width: 104px; } .c-act a { display: none; } .c-keep { width: 62px; }
+    .viz-root { padding: 10px 12px 180px; }
+    .btn.small.unsub { font-size: 12px; padding: 2px 6px; min-height: 40px; }
+  }
+
+  .pick { display: flex; align-items: center; min-height: 32px; cursor: pointer; }
+  .peekbtn { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .peekbtn:hover { text-decoration: underline; }
+  .peekbtn::before { content: '▸'; display: inline-block; width: 14px; color: var(--text-secondary); }
+  .peekbtn[aria-expanded=true]::before { content: '▾'; }
+  .peekcell { background: var(--surface-0); padding: 8px 12px; white-space: normal; }
+  .peekcell ul { list-style: none; margin: 0; padding: 0; }
+  .peekcell li { padding: 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+  #modalBox:focus, #findSummary:focus, #orgSummary:focus, #triSummary:focus { outline: none; }
+
+  /* controls */
+  input, select { font: inherit; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+  .btn { font: inherit; font-weight: 600; border-radius: 6px; padding: 6px 12px; cursor: pointer; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); white-space: nowrap; }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  .btn.danger { color: var(--danger); }
+  .btn.small { font-size: 12px; padding: 3px 8px; font-weight: 500; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .searchrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .searchrow input[type=search] { flex: 1 1 220px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .chips button { font: inherit; font-size: 12px; background: var(--surface-2); color: var(--text-primary); border: 1px solid transparent; border-radius: 999px; padding: 4px 11px; cursor: pointer; }
+  .chips button.on { background: var(--accent-bg); border-color: var(--series-1); }
+  .more { display: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 10px 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .more.on { display: grid; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-secondary); min-width: 0; }
+  .quick { display: flex; gap: 8px; }
+  .active { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 12px; }
+  .active:empty { display: none; }
+  .active button { font: inherit; color: var(--text-primary); background: var(--accent-bg); border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .active button.clear { background: none; color: var(--link); font-weight: 600; }
+  .progress.done .bar { display: none; }
+  .summary { margin: 14px 0 6px; font-weight: 600; }
+  .banner { background: var(--accent-bg); border-radius: 6px; padding: 6px 10px; font-size: 13px; margin: 6px 0; }
+  .banner button { font: inherit; background: none; border: 0; color: var(--link); cursor: pointer; padding: 0; font-weight: 600; }
+
+  /* sticky action bar */
+  .actionbar { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 16px; z-index: 5; display: none;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18);
+    padding: 10px 12px; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 24px); }
+  .actionbar.on { display: flex; }
+  .actionbar .count { font-weight: 600; margin-right: 6px; }
+  .selinfo { display: flex; align-items: center; gap: 4px; }
+  .acts { display: flex; gap: 8px; align-items: center; }
+  .acts .apart { margin-left: 20px; }
+  .labelbox { display: none; gap: 6px; align-items: center; }
+  .labelbox.on { display: flex; }
+  .only-sm { display: none; }
+
+  /* organize */
+  .orghead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; } .orghead h2 { margin: 0; }
+  .orgintro { margin: 6px 0; } .legend { margin: 0 0 4px; font-size: 13px; } .legend ul { margin: 6px 0; padding-left: 18px; }
+  .org .c-label { width: 190px; } .org .c-skip { width: 84px; } .org select { width: 100%; }
+  .tritools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 6px; } .trinums { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; } .trinums input { max-width: 110px; }
+  .why { color: var(--text-primary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .tally td, .tally th { white-space: normal; }
+
+  /* modal + toast */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+  .modal.on { display: flex; }
+  .modal .box { background: var(--surface-1); color: var(--text-primary); border-radius: 12px; padding: 20px; width: min(560px, 100%); max-height: 90vh; overflow: auto; }
+  .modal .box h3 { margin: 0 0 8px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .modal ul { padding-left: 18px; margin: 8px 0; } .modal li { overflow-wrap: anywhere; }
+  .toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 84px; z-index: 11; background: #222; color: #fff; border-radius: 8px; padding: 10px 14px; display: none; gap: 12px; align-items: center; max-width: calc(100% - 24px); }
+  .toast.on { display: flex; }
+  .toast button { background: none; border: 0; color: #8fc1ff; font: inherit; font-weight: 700; cursor: pointer; }
+  .heat td { padding: 0; border: 2px solid var(--surface-1); height: 20px; border-radius: 4px; }
+  .heat th { font-size: 11px; padding: 2px 2px; border: 0; overflow: visible; }
+  textarea { width: 100%; min-height: 200px; font: 13px ui-monospace, Menlo, monospace; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+  .ok { color: var(--ok); } .bad { color: var(--danger); }
+  .box.problem { border-top: 4px solid var(--danger); }
+  details { margin-top: 12px; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+  summary { cursor: pointer; }
+
+  /* phone */
+  @media (max-width: 720px) {
+    .only-sm { display: inline; } .not-sm { display: none; } .sortbtn { min-height: 40px; }
+    header { gap: 2px 12px; } h1 { font-size: 17px; }
+    nav { flex-wrap: nowrap; gap: 0; width: 100%; overflow-x: auto; scrollbar-width: none; justify-content: space-between; } nav button { min-height: 40px; padding: 6px 4px; font-size: 12.5px; letter-spacing: -.1px; white-space: nowrap; }
+    .progress { margin: 4px 0 8px; gap: 6px 10px; }
+    .progress .ptext { flex: 1 1 0; }
+    .progress .bar { flex: 1 1 100%; max-width: none; }
+    section { padding: 12px; }
+    input:not([type=checkbox]), select, textarea { font-size: 16px; }          /* smaller makes iPhones zoom in */
+    .btn, input:not([type=checkbox]), select { min-height: 44px; }
+    .searchrow { gap: 6px; }
+    .searchrow input[type=search] { flex: 1 1 100px; }
+    .searchrow .btn { padding: 6px 10px; }
+    .quick { display: none; order: 3; width: 100%; }
+    .quick.on { display: grid; grid-template-columns: 1fr 1fr; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 8px -12px 0; padding: 2px 12px; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chips button { flex: none; min-height: 40px; padding: 4px 14px; }
+    .active { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 6px -12px 0; padding: 2px 12px; }
+    .active::-webkit-scrollbar, .active > span { display: none; }
+    .active button { flex: none; min-height: 36px; }
+    .more { grid-template-columns: 1fr 1fr; }
+    .more input, .more select { width: 100%; }
+    .pick { min-height: 44px; }
+    .peekbtn { min-height: 28px; }
+    .summary { margin-top: 10px; }
+    .actionbar { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; padding: 4px 8px 8px; gap: 4px; }
+    .selinfo { width: 100%; justify-content: space-between; }
+    .selinfo .btn { border: 0; background: none; }
+    .acts { width: 100%; gap: 4px; flex-wrap: wrap; }
+    .acts > .btn { flex: 1 1 auto; font-size: 12.5px; padding: 4px 2px; }
+    .acts .apart { margin-left: 10px; }
+    .labelbox.on { order: 9; width: 100%; } .labelbox input { flex: 1; width: auto !important; }
+    .why { white-space: normal; } #triList .line2.only-sm { display: block; } #triList .line1 { white-space: normal; }
+    .toast { bottom: 128px; }
+    /* each sender: name on the first line, label and Skip on the second */
+    .org, .org tbody { display: block; } .org colgroup { display: none; }
+    .org tr { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border); }
+    .org td, .org th { border: 0; } .org thead { display: block; } .org thead .hide-sm { display: none; }
+    .org .o-label { grid-column: 2; grid-row: 2; padding-top: 0; } .org .o-skip { grid-column: 3; grid-row: 2; padding-top: 0; }
+    .org tr.sel { background: var(--accent-bg); } .org tr.sel td { background: none; }
+    .org .peekcell { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <div><h1>Gmail Manager</h1><div class="muted" id="account" style="font-size:12px;overflow-wrap:anywhere"></div></div>
+    <nav>
+      <button data-tab="cleanup" class="on" aria-current="page">Clean up</button>
+      <button data-tab="triage">Triage</button>
+      <button data-tab="organize">Organize</button>
+      <button data-tab="insights">Insights</button>
+      <button data-tab="history">History</button>
+      <button data-tab="private">Private</button>
+    </nav>
+  </header>
+  <div class="progress"><div class="bar"><div id="pfill"></div></div><div class="ptext muted" id="ptext">Checking progress…</div>
+    <button class="btn small" id="syncBtn" onclick="syncGmail()" title="Bring in changes made in Gmail: archived, read, starred, labelled or deleted emails">Sync with Gmail</button></div>
+  <div id="health" role="status"></div>
+
+  <!-- ================= CLEAN UP ================= -->
+  <div class="tab on" id="tab-cleanup">
+    <section>
+      <form id="ff" onsubmit="event.preventDefault(); runFind(true)">
+        <div class="searchrow">
+          <input type="search" name="text" aria-label="Search" placeholder="Search subject, snippet or sender…">
+          <div class="quick" id="quick">
+          <select name="age" title="Date" aria-label="Date">
+            <option value="">Any time</option><option value="30">Older than 30 days</option><option value="182">Older than 6 months</option>
+            <option value="365">Older than 1 year</option><option value="730">Older than 2 years</option><option value="custom">Custom dates…</option>
+          </select>
+          <select name="location" title="Where" aria-label="Where">
+            <option value="inbox">In inbox</option><option value="any">Inbox + archived</option><option value="archived">Archived only</option>
+          </select>
+          <select name="groupBy" title="Show as" aria-label="Show as">
+            <option value="sender">By sender</option><option value="domain">By domain</option><option value="none">Individual emails</option>
+          </select>
+          </div>
+          <button class="btn primary" type="submit">Search</button>
+          <button class="btn" type="button" onclick="toggleMore()" id="moreBtn" aria-expanded="false"><span class="not-sm" id="moreText">More filters</span><span class="only-sm">Filters</span></button>
+        </div>
+        <div class="more" id="more">
+          <label class="f">From date <input type="date" name="from"></label>
+          <label class="f">Until date <input type="date" name="to"></label>
+          <label class="f">Sender contains <input name="sender"></label>
+          <label class="f">Domain <input name="domain" placeholder="amazon.de"></label>
+          <label class="f">Label contains <input name="label"></label>
+          <label class="f">Category <select name="category"><option value="any">Any</option><option>primary</option><option>promotions</option><option>social</option><option>updates</option><option>forums</option><option value="other">Other</option></select></label>
+          <label class="f">Read state <select name="read"><option value="any">Any</option><option value="unread">Unread</option><option value="read">Read</option></select></label>
+          <label class="f">Newsletter <select name="newsletter"><option value="any">Any</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+          <label class="f">Relationship <select name="relation"><option value="any">Any</option><option value="never">Never written to</option><option value="known">People I've written to</option></select></label>
+          <label class="f">Starred <select name="starred"><option value="any">Any</option><option value="no">Exclude</option><option value="yes">Only starred</option></select></label>
+          <label class="f">Topic <select name="topic"><option value="">Any</option><option value="bills">Bills &amp; payments</option><option value="appointments">Appointments</option><option value="shipping">Orders &amp; shipping</option><option value="security">Security &amp; logins</option></select></label>
+          <label class="f">Events <select name="event"><option value="">Any email</option><option value="all">All event emails</option><option value="upcoming">Upcoming</option><option value="past">Past</option><option value="cancelled">Cancelled</option><option value="unknown">Date unknown</option></select></label>
+          <label class="f">Direction <select name="direction"><option value="received">Received</option><option value="sent">Sent by me</option><option value="all">Both</option></select></label>
+          <label class="f">Sort groups by <select name="sort"><option value="count">Most emails</option><option value="unreadRate">Most unread</option><option value="last">Most recent</option></select></label>
+          <label class="f">Sort emails by <select name="emailSort"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="largest">Largest</option><option value="event">Event date</option></select></label>
+          <label class="f">Min. emails per group <input type="number" min="0" name="minEmails"></label>
+          <label class="f">Hide unsubscribed <select name="hideUnsubscribed"><option value="">No</option><option value="1">Yes</option></select></label>
+          <input type="hidden" name="olderThanDays">
+        </div>
+      </form>
+      <div class="chips" id="presets"></div>
+      <div class="active" id="activeFilters"></div>
+      <div id="findSummary" class="summary" role="status" tabindex="-1"></div>
+      <div id="selBanner"></div>
+      <div id="findResults"></div>
+    </section>
+  </div>
+
+  <!-- ================= TRIAGE ================= -->
+  <div class="tab" id="tab-triage">
+    <section>
+      <h2>What can leave your inbox?</h2>
+      <p class="muted orgintro">Every received email in your inbox is in one of three groups, with the reason next to it. Nothing is archived until you confirm it, and you can undo it from History.</p>
+      <details class="legend" id="triRules"><summary>Your rules</summary>
+        <p>Always kept: starred emails, people you’ve written to, upcoming events, and anything that looks like money, contracts, health, authorities, account security or something still open. You can add to this:</p>
+        <label class="f" for="triKeep">Also always keep (one per line: an email address, a domain, or a word in the subject, the first lines or the sender’s name)</label>
+        <textarea id="triKeep" style="min-height:110px" placeholder="landlord@example.com&#10;school.org&#10;Sportverein"></textarea>
+        <div class="trinums">
+          <label class="f">Login codes: archive when older than (days) <input type="number" min="1" max="9999" id="triCode"></label>
+          <label class="f">Newsletters and promotions: archive when older than (days) <input type="number" min="1" max="9999" id="triNews"></label>
+        </div>
+        <button class="btn" id="triSave" onclick="saveTri()">Save rules</button> <span id="triMsg" role="status"></span>
+      </details>
+      <div id="triStop" role="status"></div>
+      <div class="chips" id="triViews"></div>
+      <div id="triSummary" class="summary" role="status" tabindex="-1"></div>
+      <div id="triTools"></div>
+      <div id="triBanner"></div>
+      <div id="triList"></div>
+    </section>
+  </div>
+
+  <!-- ================= ORGANIZE ================= -->
+  <div class="tab" id="tab-organize">
+    <section>
+      <div class="orghead"><h2>Sort senders into labels</h2>
+        <select id="orgWhere" aria-label="Where" onchange="orgView(O.view)"><option value="inbox">In inbox</option><option value="any">Inbox + archived</option></select></div>
+      <p class="muted orgintro">Tick the senders whose label is right, change the ones that aren’t, then sort. You see a preview first, and can undo it from History.</p>
+      <details class="legend"><summary>What goes into each label</summary><div id="orgLegend"></div></details>
+      <div class="chips" id="orgViews"></div>
+      <div id="orgSummary" class="summary" role="status" tabindex="-1"></div>
+      <div id="orgList"></div>
+    </section>
+  </div>
+
+  <!-- ================= INSIGHTS ================= -->
+  <div class="tab" id="tab-insights">
+    <div class="cards" id="cards"></div>
+    <section id="cleanupBox"><h2>Your cleanup</h2><p class="hint" id="cleanupHint"></p><div class="cards" id="cleanup"></div><p class="muted" id="cleanupNote" style="margin:0"></p></section>
+    <div class="grid">
+      <section><h2>People who matter — unread</h2><p class="hint">Senders you've written to, with unread emails</p><div id="people"></div></section>
+      <section><h2>Unread by topic</h2><p class="hint">Keyword match in English, German and Spanish</p><div id="topics"></div></section>
+      <section class="wide"><h2>Emails per month</h2><div id="months" class="chart"></div></section>
+      <section class="wide"><h2>When email arrives</h2><p class="hint">Received emails by weekday and hour. Darker means more.</p><div id="heat"></div></section>
+    </div>
+  </div>
+
+  <!-- ================= HISTORY ================= -->
+  <div class="tab" id="tab-history">
+    <div class="grid">
+      <section class="wide"><h2>Actions</h2><p class="hint">Everything except unsubscribing can be undone. Trashed emails only for 30 days; then Gmail deletes them.</p><div id="hActions"></div></section>
+      <section class="wide"><h2>Unsubscribes</h2><div id="hUnsubs"></div></section>
+    </div>
+  </div>
+
+  <!-- ================= PRIVATE ================= -->
+  <div class="tab" id="tab-private">
+    <section style="max-width: 760px">
+      <h2>Private — never read or changed by this tool</h2>
+      <p class="muted">One entry per line: an <b>email address</b> (alex@example.com), a <b>domain</b> (mybank.de, includes subdomains) or a <b>Gmail label</b> (label:Family).
+      Emails <b>from or to</b> these are left out of the Gmail search itself, so their subject and snippet are never fetched, and no action ever touches them. Saving also deletes already-indexed copies and removes these senders from the app’s other lists.</p>
+      <div class="banner" id="privateStart" hidden><b>Start here.</b> Add everyone this app should never read, then press “Save and start indexing”. Nothing is read from your emails before that. You can change the list later.</div>
+      <textarea id="privateText" placeholder="alex@example.com&#10;mybank.de&#10;label:Family"></textarea>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
+        <button class="btn primary" id="privateBtn" onclick="askPrivate()">Save Private list</button><span id="privateMsg" class="muted" role="status"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- action bar, modal, toast -->
+  <div class="actionbar" id="actionbar" role="region" aria-label="Actions for the selection">
+    <span class="selinfo"><span class="count" id="selCount" role="status"></span>
+      <button class="btn" onclick="clearSel()" title="Clear selection" aria-label="Clear selection">✕</button></span>
+    <span class="acts">
+    <button class="btn" onclick="ask('archive')">Archive</button>
+    <button class="btn" onclick="ask('markRead')">Mark read</button>
+    <button class="btn" onclick="toggleLabelBox()" id="labelBtn" aria-expanded="false">Label<span class="not-sm"> ▾</span></button>
+    <span class="labelbox" id="labelbox">
+      <input id="labelName" list="labelList" aria-label="Label name" placeholder="Label name" style="width:150px"><datalist id="labelList"></datalist>
+      <button class="btn small" onclick="ask('label')">Add</button><button class="btn small" onclick="ask('unlabel')">Remove</button>
+    </span>
+    <button class="btn" id="unsubBtn" onclick="askUnsub()">Unsubscribe</button>
+    <button class="btn danger apart" onclick="ask('trash')">Trash</button>
+    </span>
+  </div>
+  <div class="actionbar" id="sortbar" role="region" aria-label="Sort the ticked senders">
+    <span class="selinfo"><span class="count" id="sortCount" role="status"></span>
+      <button class="btn" onclick="O.picked.clear();renderOrg()" title="Clear selection" aria-label="Clear selection">✕</button></span>
+    <span class="acts"><button class="btn primary" onclick="askSort()">Sort into labels…</button></span>
+  </div>
+  <div class="actionbar" id="tribar" role="region" aria-label="Archive the ticked emails">
+    <span class="selinfo"><span class="count" id="triCount" role="status"></span>
+      <button class="btn" onclick="clearTri()" title="Clear selection" aria-label="Clear selection">✕</button></span>
+    <span class="acts"><button class="btn primary" onclick="confirmAct('archive', triSel(), {})">Archive…</button></span>
+  </div>
+  <div class="modal" id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+  <div class="toast" id="toast" role="status"><span id="toastText"></span><button id="toastUndo">Undo</button></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
+const num = n => Number(n || 0).toLocaleString();
+const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many || one + 's'}`;
+const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let GMAIL = 'https://mail.google.com/mail/u/0/#';
+/** Links open this app's own mailbox, also when the browser is signed in to several. */
+function useAccount(me) {
+  $('account').textContent = me || '';
+  const old = GMAIL, next = me ? 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(me) + '#' : old;   // no backticks: Apps Script cuts them off at a double slash
+  if (next === old) return;
+  GMAIL = next;
+  document.querySelectorAll('a[href]').forEach(a => { const h = a.getAttribute('href'); if (h.startsWith(old)) a.setAttribute('href', next + h.slice(old.length)); });
+}
+const call = (fn, ...args) => new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[fn](...args));
+let STATS = null;
+
+/* ---------------- tabs ---------------- */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll('nav button').forEach(x => {
+    x.classList.toggle('on', x.dataset.tab === name);
+    x.dataset.tab === name ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + name));
+  $('actionbar').classList.toggle('on', name === 'cleanup' && selectionSize() > 0);
+  $('sortbar').classList.remove('on'); $('tribar').classList.remove('on');
+  if (name === 'triage') loadTri();
+  if (name === 'organize') loadOrg();
+  if (name === 'insights') loadInsights();
+  if (name === 'history') loadHistory();
+  if (name === 'private' && !$('privateText').dataset.loaded) loadPrivate();
+}
+
+/* ---------------- progress ---------------- */
+function loadProgress() { call('getProgress').then(renderProgress).catch(() => {}); }
+let WAITING = false;                                   // a new installation: nothing is indexed until the Private list is saved
+function renderProgress(g) {
+  useAccount(g.me);
+  if (g.waiting && !WAITING) showTab('private');
+  WAITING = !!g.waiting;
+  $('privateBtn').textContent = WAITING ? 'Save and start indexing' : 'Save Private list';
+  $('privateStart').hidden = !WAITING;
+  $('syncBtn').hidden = WAITING;
+  if (WAITING) { $('pfill').style.width = '0'; $('ptext').textContent = 'Not started: save your Private list first'; $('health').innerHTML = ''; return; }
+  $('pfill').style.width = (g.pct ?? 0) + '%';
+  document.querySelector('.progress').classList.toggle('done', !!g.done);
+  if (g.done) $('ptext').textContent = `✓ ${num(g.indexed)} emails indexed · new mail added hourly`;
+  else if (g.total) $('ptext').textContent = `Indexing: ${num(g.indexed)} of ≈ ${num(g.total)} (${g.pct}%) · ≈ ${num(g.remaining)} remaining` +
+    (g.perDay ? ` · ≈ ${g.etaDays} days left` : '') + (g.priv ? ` · ≈ ${num(g.priv)} private excluded` : '');
+  else $('ptext').textContent = `${num(g.indexed)} emails indexed · total appears after the next background run`;
+  if (g.indexed || g.health?.state !== 'late') renderHealth(g.health);    // a new index hasn’t synced yet
+}
+/** Whether the list can be trusted. Says so next to the sync button, and in a banner when something is wrong. */
+const PAUSED = { expired: 'Gmail no longer has the change history since the last sync', missing: 'The last sync position is missing', unverified: 'This index hasn’t been fully checked against Gmail yet', restored: 'The index was restored from an earlier version' };
+function renderHealth(h) {
+  if (!h) return;
+  $('syncBtn').title = `Bring in changes made in Gmail. ${h.lastSync ? `Last synced ${h.lastSync}` : 'Not synced yet'}`;
+  const last = h.lastSync ? ` Last synced ${esc(h.lastSync)}.` : '';
+  $('health').innerHTML = h.state === 'ok' ? '' : `<div class="banner">` + (
+    h.state === 'paused' ? `<b>Actions are paused.</b> ${PAUSED[h.reason]}, so the list may be out of date. Press “Sync with Gmail” to compare them now, or wait for the background runs.${h.done ? ` ${num(h.done)} of ≈ ${num(h.rows)} emails compared.` : ''}${h.error ? ' The last try failed.' : ''}`
+    : h.state === 'failed' ? `<b>The last sync failed.</b> The list may be out of date. Each action checks Gmail first and changes nothing if that fails.${last}`
+    : `<b>No sync for a while.</b> The list may be out of date. Each action checks Gmail first.${last}`) + (h.error ? details(h.error) : '') + '</div>';
+}
+loadProgress(); setInterval(loadProgress, 5 * 60 * 1000);
+
+/* ---------------- clean up: search ---------------- */
+const PRESETS = [
+  ['All emails', { location: 'any', direction: 'all', groupBy: 'none' }],
+  ['Past events', { event: 'past', emailSort: 'event' }],
+  ['Upcoming events', { event: 'upcoming', location: 'any', groupBy: 'none', emailSort: 'event' }],
+  ['All event emails', { event: 'all', location: 'any', groupBy: 'none' }],
+  ['Unsubscribe candidates', { newsletter: 'yes', sort: 'unreadRate', minEmails: 3, hideUnsubscribed: '1' }],
+  ['Biggest senders', { sort: 'count' }],
+  ['Largest emails', { location: 'any', direction: 'all', groupBy: 'none', emailSort: 'largest' }],
+  ['Strangers (never written to)', { relation: 'never', starred: 'no' }],
+  ['Old promotions', { category: 'promotions', age: '30', location: 'inbox' }],
+  ['Unread, older than 1 year', { read: 'unread', age: '365', location: 'inbox' }],
+  ['Inbox newsletters', { newsletter: 'yes', location: 'inbox' }],
+  ['Unread from people I know', { relation: 'known', read: 'unread', groupBy: 'none' }],
+  ['Unread bills', { topic: 'bills', read: 'unread', groupBy: 'none' }],
+];
+$('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-i="${i}" onclick="preset(${i})">${esc(p[0])}</button>`).join('');
+
+function preset(i) {
+  resetForm();
+  setForm(PRESETS[i][1]);
+  document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === i));
+  runFind(false);
+}
+function openFind(values) { showTab('cleanup'); resetForm(); setForm(values); runFind(false); }
+function resetForm() { $('ff').reset(); ORDER = ''; document.querySelectorAll('#presets button').forEach(b => b.classList.remove('on')); }
+function setForm(v) { const el = $('ff').elements; Object.entries(v).forEach(([k, x]) => { if (el[k]) el[k].value = x; }); }
+function toggleMore(force) { const on = force ?? !$('more').classList.contains('on'); $('more').classList.toggle('on', on); $('quick').classList.toggle('on', on); $('moreBtn').setAttribute('aria-expanded', on); $('moreText').textContent = on ? 'Fewer filters' : 'More filters'; }
+
+/* dropdowns, dates and numbers apply by themselves; text fields wait for Enter or Search */
+let autoTimer, ORDER = '';                             // ORDER: the clicked column title, 'column:asc' or 'column:desc'
+$('ff').onchange = e => {
+  const el = e.target;
+  if (el.name === 'age' && el.value === 'custom') { toggleMore(true); return; }
+  if (el.tagName !== 'SELECT' && !['date', 'number'].includes(el.type)) return;
+  if (['groupBy', 'sort', 'emailSort'].includes(el.name)) ORDER = '';
+  clearTimeout(autoTimer); autoTimer = setTimeout(() => runFind(true), 300);
+};
+
+/* active filters as removable tags, so nothing filters the list unseen */
+const blank = el => el.tagName === 'SELECT' ? el.options[0].value : '';
+function activeFilters() {
+  const grouped = $('ff').elements.groupBy.value !== 'none';
+  return [...$('ff').elements].filter(el => el.name && !['groupBy', 'sort', 'emailSort', 'olderThanDays'].includes(el.name) && el.value !== blank(el)
+    && !(el.name === 'age' && el.value === 'custom') && (grouped || !['minEmails', 'hideUnsubscribed'].includes(el.name)));
+}
+function filterText(el) {
+  const v = el.tagName === 'SELECT' ? el.selectedOptions[0].text : el.value;
+  if (el.name === 'text') return `“${v}”`;
+  if (el.name === 'age' || el.name === 'location') return v;
+  return el.closest('label').firstChild.textContent.trim() + ': ' + v;
+}
+function renderFilters() {
+  const on = activeFilters();
+  $('activeFilters').innerHTML = on.length ? '<span class="muted">Filters:</span>' + on.map(el =>
+    `<button type="button" onclick="dropFilter('${el.name}')" aria-label="Remove filter ${esc(filterText(el))}">${esc(filterText(el))} ✕</button>`).join('') +
+    '<button type="button" class="clear" onclick="dropFilter()">Clear all</button>' : '';
+}
+function dropFilter(name) {
+  activeFilters().filter(el => !name || el.name === name).forEach(el => { el.value = blank(el); });
+  runFind(true);
+  $('findSummary').focus({ preventScroll: true });
+}
+/** Pages of single emails. The filters stay as they were searched, whatever is typed in the form by now. */
+function goPage(n) {
+  runFind(false, n);
+  $('findSummary').focus(); $('ff').scrollIntoView({ block: 'start' });
+}
+
+/* sorting by column title */
+const ROW_COLUMNS = { date: m => m.date, from: m => m.fromName || m.fromEmail, subject: m => m.subject, size: m => m.sizeKB,
+  sender: g => g.name || g.key, emails: g => g.n, unread: g => g.unread / g.n, last: g => g.last };
+/** Same order as sortBy_ on the server, for a list that is shown completely. */
+function sortRows(list, order, columns) {
+  const [name, dir] = String(order || '').split(':'), value = Object.prototype.hasOwnProperty.call(columns, name) && columns[name];
+  if (!value) return list;
+  const low = v => typeof v === 'string' ? v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() : v, sign = dir === 'asc' ? 1 : -1;
+  return list.map(x => [low(value(x)), x]).sort(([a], [b]) => a === b ? 0 : a === '' ? 1 : b === '' ? -1 : a < b ? -sign : sign).map(p => p[1]);
+}
+/** A column title: the first click sorts text A–Z and numbers and dates from the top, the next click turns it around. now = current order, go = function to call. */
+function sortButton(now, go, col, text, phone) {
+  const [c, dir] = now.split(':'), on = c === col, next = on ? (dir === 'asc' ? 'desc' : 'asc') : ['from', 'subject', 'sender'].includes(col) ? 'asc' : 'desc';
+  return `<button type="button" class="sortbtn" data-fk="${go}:${col}${phone ? ':sm' : ''}" title="Sort ${next === 'asc' ? 'ascending' : 'descending'}" onclick="${go}('${col}:${next}')">${text}${on ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
+}
+/** more = [column, title] of columns that phones don't show, so they can be sorted there too. */
+const sortHead = (now, go) => (col, text, cls, ...more) => `<th class="${cls || ''}" aria-sort="${now.split(':')[0] !== col ? 'none' : now.endsWith(':asc') ? 'ascending' : 'descending'}">${sortButton(now, go, col, text)}${
+  more.map(m => `<span class="only-sm"> · ${sortButton(now, go, m[0], m[1], true)}</span>`).join('')}</th>`;
+/** The order of the Clean up list: a clicked title, or else what the sort menus say. */
+const findOrder = () => S.f.order || (S.res.groups ? { unreadRate: 'unread:desc', last: 'last:desc' }[S.f.sort] || 'emails:desc' : { oldest: 'date:asc', largest: 'size:desc', event: '' }[S.f.emailSort] ?? 'date:desc');
+/** Keeps the search and the ticks. Only a list that isn't shown completely has to be fetched again. */
+function sortFind(order) {
+  const r = S.res; if (!r) return;
+  ORDER = order; S.f = Object.assign({}, S.f, { order, page: 0 });
+  if (!r.truncated) { const k = r.groups ? 'groups' : 'rows'; r[k] = sortRows(r[k], order, ROW_COLUMNS); if (S.open !== null) loadPeek(); renderResults(); return; }
+  renderResults(); $('findSummary').textContent = 'Sorting…';
+  reloadQuietly();
+}
+function sortTri(order) {
+  const r = T.res; if (!r) return;
+  T.order = order; T.page = 0;
+  if (r.pages === 1) { r.rows = sortRows(r.rows, order, ROW_COLUMNS); renderTri(); return; }
+  loadTri(); $('triSummary').textContent = 'Sorting…';
+}
+function searchEverywhere() { $('ff').elements.location.value = 'any'; runFind(true); }
+
+function filters() {
+  const f = Object.fromEntries(new FormData($('ff')).entries());
+  f.olderThanDays = /^\d+$/.test(f.age) ? f.age : '';
+  delete f.age;
+  f.order = ORDER;
+  return f;
+}
+
+/* selection state */
+const S = { f: null, res: null, keys: new Set(), all: false, open: null, peek: null, full: false };   // open/peek: the expanded sender and its emails; full: all of them, not only the newest
+let findSeq = 0;                                       // only the newest search may update the list
+function selectionSize() { return S.all ? S.res.total : S.keys.size; }
+function clearSel() { S.keys.clear(); S.all = false; renderResults(); }
+
+function runFind(userSearch, page) {
+  if (userSearch) document.querySelectorAll('#presets button').forEach(b => b.classList.remove('on'));
+  const seq = ++findSeq;
+  clearTimeout(autoTimer);
+  S.f = Object.assign(page == null ? filters() : Object.assign({}, S.f), { page: page || 0 }); S.keys.clear(); S.all = false; S.res = null; S.open = S.peek = null;
+  if (page == null) renderFilters();
+  $('findSummary').textContent = 'Searching…'; $('findResults').innerHTML = ''; $('selBanner').innerHTML = '';
+  $('actionbar').classList.remove('on');
+  call('find', S.f).then(r => { if (seq === findSeq) { S.res = r; renderResults(); } })
+    .catch(e => {
+      if (seq !== findSeq) return;
+      $('findSummary').textContent = 'The search didn’t work.';
+      $('findResults').innerHTML = `<p>${esc(advice(e.message))}</p><button class="btn" onclick="runFind(false)">Try again</button>${details(e.message)}`;
+    });
+}
+/** Repeats the current search without blanking the list, keeping any selection that still exists. */
+function reloadQuietly() {
+  if (!S.res) { runFind(false); return; }
+  const seq = ++findSeq, f = S.f;
+  call('find', f).then(r => {
+    if (seq !== findSeq) return;                       // a newer search has started
+    if (S.f !== f) { reloadQuietly(); return; }        // sorted differently meanwhile
+    S.res = r;
+    const shown = new Set((r.groups || r.rows).map(key));
+    S.keys.forEach(k => { if (!shown.has(k)) S.keys.delete(k); });
+    if (S.open !== null) { if (shown.has(S.open)) loadPeek(); else S.open = S.peek = null; }
+    renderResults();
+  }).catch(e => { if (seq === findSeq) $('findSummary').textContent = 'Could not refresh the list: ' + e.message; });
+}
+
+/** Expands a sender/domain to show its newest matching emails. */
+function togglePeek(i) {
+  const k = S.res.groups[i].key;
+  S.open = S.open === k ? null : k; S.peek = null; S.full = false;
+  if (S.open !== null) loadPeek();
+  renderResults();
+}
+function loadPeek() {
+  const k = S.open, f = S.f, full = S.full, still = () => S.open === k && S.f === f && S.full === full;
+  call('peek', f, k, full).then(p => { if (still()) { S.peek = p; renderResults(); } })
+    .catch(e => { if (still()) { S.peek = { error: e.message }; renderResults(); } });
+}
+function peekAll() { S.full = true; loadPeek(); $('peekMore').textContent = 'Loading…'; }
+function peekHtml(p) {
+  if (!p) return '<span class="muted">Loading emails…</span>';
+  if (p.error) return `<span class="bad">Couldn’t load these emails.</span> ${esc(advice(p.error))}`;
+  return `<ul>${p.rows.map(m => `<li><span class="muted">${esc(m.date)}</span> · <a target="_blank" href="${GMAIL}all/${esc(m.threadId)}">${m.unread ? '<b>' : ''}${esc(m.subject || '(no subject)')}${m.unread ? '</b>' : ''}</a>${emailTags(m)} ${m.event ? `<b>${eventText(m.event)}</b> · ` : ''}<span class="muted">${esc(m.snippet)}</span></li>`).join('')}</ul>` +
+    (p.total > p.rows.length ? `<div class="muted" id="peekMore">Newest ${num(p.rows.length)} of ${num(p.total)}${S.full ? '' : ` <button type="button" class="btn small" data-fk="more" onclick="peekAll()">${p.total > 500 ? 'Show the newest 500' : `Show all ${num(p.total)}`}</button>`}</div>` : '');
+}
+const EVENT_TEXT = { past: 'past', upcoming: 'upcoming', cancelled: 'cancelled', unknown: 'date unknown' };
+const eventText = e => `${e.date ? `Event ${esc(e.date)}, ` : 'Event, '}${EVENT_TEXT[e.status]}`;
+const emailTags = (m, where) => (m.starred ? '<span class="tag">★ starred</span>' : '') + (m.inbox ? (where ? '<span class="tag">inbox</span>' : '') : `<span class="tag">${esc(m.place)}</span>`);
+const size = kb => kb < 1 ? '< 1 KB' : kb < 1000 ? `${num(kb)} KB` : kb < 1024 * 1000 ? `${(kb / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB` : `${(kb / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
+
+const PHONE = matchMedia('(max-width: 720px)');        // the table has two columns fewer there
+PHONE.onchange = () => renderResults();
+
+/** The element to focus again after the list is redrawn. */
+const byFocusKey = k => [...document.querySelectorAll('[data-fk]')].find(el => el.dataset.fk === k);
+function renderResults() {
+  const fk = document.activeElement && document.activeElement.dataset.fk;
+  drawResults();
+  const el = fk && byFocusKey(fk);
+  if (el) el.focus({ preventScroll: true });
+}
+function drawResults() {
+  const r = S.res; if (!r) return;
+  const grouped = !!r.groups, list = grouped ? r.groups : r.rows;
+  const unit = r.groupBy === 'domain' ? 'domain' : 'sender';
+  $('findSummary').textContent = `${count(r.total, 'email')} · ${num(r.unread)} unread` +
+    (grouped ? ` · ${count(r.groupCount, unit)}` : '') +
+    (grouped ? (r.truncated ? ` · showing first ${num(list.length)}` : '') : (r.total ? ` · ${size(r.sizeKB)}` : '') + (r.pages > 1 ? ` · showing ${num(r.first + 1)}–${num(r.first + list.length)}` : ''));
+  const note = S.f.event ? '<p class="hint" style="margin:0 0 6px">Dates come from the subject and the first lines, so some events are missed or stay under “Date unknown”. A past event can still have an open refund or invoice.</p>' : '';
+  const archiveAll = S.f.event === 'past' && S.f.location === 'inbox' ? `<p style="margin:0 0 8px"><button class="btn" data-fk="archiveAll" ${selectionSize() ? 'disabled title="Clear the selection first"' : ''} onclick="confirmAct('archive', { filter: Object.assign({}, S.f) }, {})">Archive past event emails…</button></p>` : '';
+  if (!list.length) { $('findResults').innerHTML = `<p class="muted">${r.total > 0 ? 'Loading more…' : 'Nothing matches. Try another chip or remove a filter.'}</p>` + (!r.total && S.f.location === 'inbox' ? '<button class="btn" onclick="searchEverywhere()">Search archived emails too</button>' : ''); $('selBanner').innerHTML = ''; updateBar(); return; }
+  const allShown = list.every(x => S.keys.has(key(x)));
+  const head = `<label class="pick"><input type="checkbox" data-fk="all" ${S.all || allShown ? 'checked' : ''} onclick="toggleAll(this.checked)" title="Select all shown" aria-label="Select all shown"></label>`;
+  const th = sortHead(findOrder(), 'sortFind');
+  let html;
+  if (grouped) {
+    const ev = !!S.f.event;                            // no Unsubscribe here: it would also archive the sender's upcoming events
+    html = `<table><colgroup><col class="c-check"><col><col class="c-num"><col class="c-num hide-sm"><col class="c-date hide-sm"><col ${ev ? 'class="hide-sm" style="width:40px"' : 'class="c-act"'}></colgroup>
+      <thead><tr><th>${head}</th>${th('sender', r.groupBy === 'domain' ? 'Domain' : 'Sender', '', ['last', 'Date'])}${th('emails', 'Emails', 'n')}${th('unread', 'Unread', 'n hide-sm')}${th('last', 'Last email', 'hide-sm')}<th${ev ? ' class="hide-sm"' : ''}></th></tr></thead><tbody>` +
+      list.map((g, i) => {
+        const on = S.all || S.keys.has(g.key);
+        const tags = (g.unsub ? '<span class="tag">newsletter</span>' : '') + (g.known ? '<span class="tag">you wrote</span>' : '') + (g.unsubscribed ? '<span class="tag">unsubscribed</span>' : '') +
+          (r.location === 'any' ? `<span class="tag">${g.inbox ? num(g.inbox) + ' in inbox' : 'archived'}</span>` : '');
+        const unsubBtn = !ev && r.groupBy === 'sender' && g.unsub && !g.unsubscribed ? `<button class="btn small unsub" data-fk="u:${esc(g.key)}" aria-label="Unsubscribe from ${esc(g.name || g.key)}" onclick="askUnsub([S.res.groups[${i}].key])">Unsubscribe</button> ` : '';
+        const open = S.open === g.key;
+        return `<tr class="${on ? 'sel' : ''}"><td><label class="pick"><input type="checkbox" data-fk="c:${esc(g.key)}" aria-label="Select ${esc(g.name || g.key)}" ${on ? 'checked' : ''} onclick="toggle(${i}, this.checked)"></label></td>
+          <td title="${esc(g.key)}"><div class="line1"><button type="button" class="peekbtn" data-fk="p:${esc(g.key)}" aria-expanded="${open}" title="Show the newest emails" onclick="togglePeek(${i})">${esc(g.name || g.key)}</button>${tags}</div><div class="line2"><span class="only-sm">${esc(g.last)}${g.name ? ' · ' : ''}</span>${g.name ? esc(g.key) : ''}</div>${g.sample ? `<div class="line2" title="${esc(g.sample.subject)}">${g.sample.event ? `<b>${S.f.event === 'past' && g.sample.event.date ? `Event ${esc(g.sample.event.date)}` : eventText(g.sample.event)}</b> · ` : ''}${esc(g.sample.subject || '(no subject)')}</div>` : ''}</td>
+          <td class="n">${num(g.n)}</td><td class="n hide-sm">${pct(g.unread, g.n)}</td><td class="hide-sm muted">${esc(g.last)}</td>
+          <td class="${ev ? 'n hide-sm' : 'c-act'}">${unsubBtn}<a target="_blank" href="${GMAIL}search/${encodeURIComponent(gmailQuery(S.f, 'from:' + g.key))}" title="Open in Gmail" aria-label="Open ${esc(g.name || g.key)} in Gmail">↗</a></td></tr>` +
+          (open ? `<tr><td colspan="${PHONE.matches ? (ev ? 3 : 4) : 6}" class="peekcell">${peekHtml(S.peek)}</td></tr>` : '');
+      }).join('') + '</tbody></table>';
+  } else {
+    html = `<table><colgroup><col class="c-check"><col class="c-date hide-sm"><col style="width:30%"><col><col class="c-size hide-sm"><col style="width:40px"></colgroup>
+      <thead><tr><th>${head}</th>${th('date', 'Date', 'hide-sm')}${th('from', 'From')}${th('subject', 'Subject', '', ['date', 'Date'], ['size', 'Size'])}${th('size', 'Size', 'n hide-sm')}<th></th></tr></thead><tbody>` +
+      list.map((m, i) => {
+        const on = S.all || S.keys.has(m.id);
+        return `<tr class="${on ? 'sel' : ''}"><td><label class="pick"><input type="checkbox" data-fk="c:${esc(m.id)}" aria-label="Select ${esc(m.subject || '(no subject)')}" ${on ? 'checked' : ''} onclick="toggle(${i}, this.checked)"></label></td>
+          <td class="hide-sm muted">${esc(m.date)}</td>
+          <td title="${esc(m.fromEmail)}"><div class="line1">${esc(m.fromName || m.fromEmail)}</div><div class="line2">${m.to ? `to ${esc(m.to)}` : esc(m.fromEmail)}</div></td>
+          <td title="${esc(m.subject)}"><div class="line1">${m.unread ? '<b>' : ''}${esc(m.subject || '(no subject)')}${m.unread ? '</b>' : ''}${emailTags(m, S.f.location === 'any')}</div><div class="line2">${m.event ? `<b>${eventText(m.event)}</b> · ` : ''}<span class="only-sm">${esc(m.date)} · ${size(m.sizeKB)} · </span>${esc(m.snippet)}</div></td>
+          <td class="n hide-sm muted">${size(m.sizeKB)}</td>
+          <td class="n"><a target="_blank" href="${GMAIL}all/${esc(m.threadId)}" title="Open in Gmail" aria-label="Open in Gmail">↗</a></td></tr>`;
+      }).join('') + '</tbody></table>' + (r.pages > 1 ? `<div class="pager"><button class="btn" data-fk="prev" ${r.page ? '' : 'disabled'} onclick="goPage(${r.page - 1})">← Previous</button>
+        <span class="muted">Page ${num(r.page + 1)} of ${num(r.pages)}</span><button class="btn" data-fk="next" ${r.page < r.pages - 1 ? '' : 'disabled'} onclick="goPage(${r.page + 1})">Next →</button></div>` : '');
+  }
+  $('findResults').innerHTML = note + archiveAll + html;
+  // "select all matching" banner
+  const shown = list.length;
+  const everything = count(r.total, 'email') + (grouped ? ` from ${count(r.groupCount, unit)}` : '');
+  if (S.all) $('selBanner').innerHTML = `<div class="banner">All <b>${everything}</b> are selected, including those not shown. <button onclick="clearSel()">Clear selection</button></div>`;
+  else if (allShown && r.truncated) $('selBanner').innerHTML = `<div class="banner">The ${count(shown, grouped ? unit : 'email')} shown are selected. <button onclick="S.all=true;renderResults()">Select all ${everything}</button></div>`;
+  else $('selBanner').innerHTML = '';
+  updateBar();
+}
+const key = x => x.key ?? x.id;
+function toggle(i, on) { const x = (S.res.groups || S.res.rows)[i]; S.all = false; on ? S.keys.add(key(x)) : S.keys.delete(key(x)); renderResults(); }
+function toggleAll(on) { S.all = false; (S.res.groups || S.res.rows).forEach(x => on ? S.keys.add(key(x)) : S.keys.delete(key(x))); renderResults(); }
+
+function updateBar() {
+  const n = selectionSize();
+  $('actionbar').classList.toggle('on', n > 0 && $('tab-cleanup').classList.contains('on'));
+  const grouped = S.res && S.res.groups, unit = S.res && S.res.groupBy === 'domain' ? 'domain' : 'sender';
+  const emails = S.all || !grouped ? n : S.res.groups.reduce((s, g) => s + (S.keys.has(g.key) ? g.n : 0), 0);
+  $('selCount').textContent = (grouped ? `${count(S.all ? S.res.groupCount : n, unit)} · ` : '') + `${count(emails, 'email')}${grouped ? '' : ' selected'}`;
+  $('unsubBtn').style.display = grouped && S.res.groupBy === 'sender' && !S.f.event ? '' : 'none';
+}
+function selection() {
+  const f = Object.assign({}, S.f);
+  if (S.all) return { filter: f };
+  return S.res.groups ? { filter: f, keys: [...S.keys] } : { filter: f, ids: [...S.keys] };
+}
+
+function gmailQuery(f, extra) {
+  const q = [extra];
+  if (f.from) q.push('after:' + f.from.replace(/-/g, '/'));
+  if (f.to) { const d = new Date(f.to); d.setDate(d.getDate() + 1); q.push('before:' + d.toISOString().slice(0, 10).replace(/-/g, '/')); }
+  if (Number(f.olderThanDays) > 0) q.push(`older_than:${Number(f.olderThanDays)}d`);
+  if (f.read === 'unread') q.push('is:unread'); if (f.read === 'read') q.push('is:read');
+  if (f.location === 'inbox') q.push('in:inbox'); if (f.location === 'archived') q.push('-in:inbox');
+  if (f.category && !['any', 'other'].includes(f.category)) q.push('category:' + f.category);
+  return q.filter(Boolean).join(' ');
+}
+
+/* ---------------- actions ---------------- */
+function toggleLabelBox() {
+  const box = $('labelbox'); box.classList.toggle('on');
+  $('labelBtn').setAttribute('aria-expanded', box.classList.contains('on'));
+  if (box.classList.contains('on')) $('labelName').focus();
+  if (box.classList.contains('on') && !$('labelList').dataset.loaded)
+    call('getLabels').then(ls => { $('labelList').innerHTML = ls.map(l => `<option value="${esc(l)}">`).join(''); $('labelList').dataset.loaded = 1; }).catch(() => {});
+}
+let modalBusy = false, focusBack = null;
+/** opts: busy = can't be closed while work is running; problem = something went wrong. */
+function modal(html, opts) {
+  const box = $('modalBox'), m = $('modal');
+  modalBusy = !!(opts && opts.busy);
+  if (!m.classList.contains('on')) focusBack = document.activeElement;
+  box.innerHTML = html;
+  box.classList.toggle('problem', !!(opts && opts.problem));
+  const title = box.querySelector('h3');
+  if (title) title.id = 'modalTitle';
+  title ? box.setAttribute('aria-labelledby', 'modalTitle') : box.removeAttribute('aria-labelledby');
+  title ? box.removeAttribute('aria-label') : box.setAttribute('aria-label', box.textContent);
+  m.classList.add('on');
+  document.querySelectorAll('.viz-root > :not(#modal)').forEach(el => { el.inert = true; });   // keeps keyboard and screen readers inside
+  box.focus();
+}
+function closeModal() {
+  if (!$('modal').classList.contains('on')) return;
+  modalBusy = false;
+  $('modal').classList.remove('on');
+  document.querySelectorAll('.viz-root > :not(#modal)').forEach(el => { el.inert = false; });
+  const was = focusBack, el = was && (was.isConnected ? was : was.dataset.fk && byFocusKey(was.dataset.fk));
+  (el && el.offsetParent ? el : $($('tab-organize').classList.contains('on') ? 'orgSummary' : $('tab-triage').classList.contains('on') ? 'triSummary' : 'findSummary')).focus({ preventScroll: true });
+}
+$('modal').onclick = e => { if (e.target.id === 'modal' && !modalBusy) closeModal(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modalBusy) closeModal(); });
+
+/* ---------------- problems, in plain words ---------------- */
+const details = msg => msg ? `<details><summary>Technical details</summary>${esc(msg)}</details>` : '';
+function advice(msg) {
+  msg = String(msg || '');
+  if (/^(Error: )?Triage /.test(msg)) return msg.replace(/^Error: /, '');
+  if (/compared with Gmail first/.test(msg)) { loadProgress(); return 'Actions are paused until the index has been compared with Gmail. Press “Sync with Gmail” to do that now, or wait for the background runs.'; }
+  if (/quota|rate ?limit|too many|429|demasiad|cuota|límite/i.test(msg)) return 'Gmail is limiting requests right now. Wait a few minutes, then try again.';
+  if (/authoriz|permission|autoriz|permiso/i.test(msg)) return 'The app is missing a permission. Reload the page and accept the permissions Google asks for.';
+  if (/network|connection|conexión|\bred\b/i.test(msg)) return 'Check your internet connection, then try again.';
+  return 'Try again in a moment. If it keeps failing, the technical details show why.';
+}
+/** A window for anything that went wrong: what changed, what didn't, what to do. */
+function problem(title, lines, msg, undoId) {
+  modal(`<h3>${esc(title)}</h3>${lines.filter(Boolean).map(l => `<p>${esc(l)}</p>`).join('')}${details(msg)}
+    <div class="foot">${undoId ? `<button class="btn" id="problemUndo">Undo what was changed</button>` : ''}<button class="btn primary" onclick="closeModal()">Close</button></div>`, { problem: true });
+  if (undoId) $('problemUndo').onclick = () => undoAction(undoId);
+}
+
+const VERB = { archive: 'Archive', markRead: 'Mark as read', trash: 'Move to Trash', label: 'Add label', unlabel: 'Remove label' };
+/** Asks for confirmation. The selection is fixed here, so what you confirm is what was previewed. */
+function ask(action) {
+  const opts = {};
+  if (action === 'label' || action === 'unlabel') {
+    opts.labelName = $('labelName').value.trim();
+    if (!opts.labelName) { $('labelName').focus(); return; }
+  }
+  confirmAct(action, selection(), opts);
+}
+let askSeq = 0;
+function confirmAct(action, sel, opts) {
+  const seq = ++askSeq;
+  modal('<p class="muted">Checking what this would change…</p>');
+  call('preview', action, sel, opts).then(p => {
+    if (seq !== askSeq || !$('modal').classList.contains('on')) return;   // closed or replaced meanwhile
+    const what = action.includes('label') ? `${VERB[action]} <b>"${esc(p.labelName)}"</b> ${action === 'label' ? 'to' : 'from'}` : VERB[action];
+    modal(`<h3>${what} ${count(p.count, 'email')}?</h3>
+      <p>From ${count(p.senders, 'sender')}.` +
+      (p.protected ? ` <b>${num(p.protected)}</b> starred email${p.protected === 1 ? ' is' : 's are'} skipped.` : '') +
+      (p.already ? ` ${num(p.already)} are already done.` : '') +
+      (p.kept ? ` <b>${num(p.kept)}</b> that may still matter ${p.kept === 1 ? 'is' : 'are'} left where ${p.kept === 1 ? 'it is' : 'they are'}.` : '') +
+      (action === 'trash' && p.sent ? ` <b class="bad">${num(p.sent)} of these ${p.sent === 1 ? 'was' : 'were'} sent by you.</b>` : '') +
+      (action === 'trash' ? ' Trash keeps emails for 30 days, then Gmail deletes them.' : '') + ` You can undo this from History.</p>` +
+      (p.sample.length ? `<p class="muted" style="margin-bottom:2px">For example:</p><ul>${p.sample.map(s => `<li><span class="muted">${esc(s.date)}</span> · ${esc(s.from)} — ${esc(s.subject || '(no subject)')}</li>`).join('')}</ul>` : '') +
+      (p.kept ? `<p class="muted" style="margin-bottom:2px">Left alone, for example:</p><ul>${p.keptSample.map(s => `<li>${esc(s.from)} — ${esc(s.subject || '(no subject)')} <span class="muted">(${esc(s.why)})</span></li>`).join('')}</ul>` : '') +
+      (p.kept || opts.includeKept ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="incKept" ${opts.includeKept ? 'checked' : ''}> Include emails that may still matter</label>` : '') +
+      (p.protected || opts.includeStarred ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="incStar" ${opts.includeStarred ? 'checked' : ''}> Include starred emails</label>` : '') +
+      `<div class="foot"><button class="btn" onclick="closeModal()">Cancel</button>` +
+      (p.count ? `<button class="btn ${action === 'trash' ? 'danger' : 'primary'}" id="go">${VERB[action]}</button>` : '') + `</div>`);
+    if (p.count) $('go').onclick = () => doAct(action, sel, Object.assign({}, opts, { shown: p.shown }));
+    if ($('incKept')) $('incKept').onchange = e => confirmAct(action, sel, Object.assign({}, opts, { includeKept: e.target.checked }));
+    if ($('incStar')) $('incStar').onchange = e => confirmAct(action, sel, Object.assign({}, opts, { includeStarred: e.target.checked }));
+  }).catch(e => { if (seq === askSeq) problem(`Couldn’t ${DO[action]}`, ['Nothing was changed.', advice(e.message)], e.message); });
+}
+const DO = { archive: 'archive', markRead: 'mark as read', trash: 'move to Trash', label: 'add the label', unlabel: 'remove the label', sort: 'sort the emails' };
+/** Emails from the preview that no longer qualified when you confirmed. */
+const leftOut = r => r.left ? `${count(r.left, 'email')} changed since the preview and ${r.left === 1 ? 'was' : 'were'} left alone.` : '';
+const result = r => [r.count ? r.description + (r.left ? '.' : '') : 'Nothing was changed.', leftOut(r)].filter(Boolean).join(' ');
+/** Says what an action did and didn't do when it wasn't a full success. */
+function partly(action, r) {
+  problem(r.count ? 'Only partly done' : `Couldn’t ${DO[action]}`, [
+    r.count ? `Changed: ${r.description}.` : 'Nothing was changed.',
+    r.skipped ? `Gmail refused ${count(r.skipped, 'email')}, so ${r.skipped === 1 ? 'it was' : 'they were'} left as before. You can still change ${r.skipped === 1 ? 'it' : 'them'} in Gmail itself.` : '',
+    leftOut(r),
+    r.error ? (r.count ? 'It stopped early; the remaining emails are unchanged. ' : '') + advice(r.error) : '',
+  ], r.error, r.actionId);
+}
+function doAct(action, sel, opts) {
+  const f = S.f, tri = !!sel.filter.triage;
+  askSeq++;
+  modal('<p class="muted">Working… large selections can take a minute.</p>', { busy: true });
+  call('act', action, sel, opts).then(r => {
+    closeModal(); STATS = null;
+    if (r.skipped || r.error) {
+      partly(action, r);
+      if (r.count) { if (tri) clearTri(); else if (S.f === f) clearSel(); reloadQuietly(); refreshTri(); }        // nothing changed: keep the selection to try again
+      return;
+    }
+    toast(result(r), r.actionId);
+    if (tri) { if (T.res && !T.all) T.res.rows = T.res.rows.filter(m => !sel.ids.includes(m.id)); clearTri(); }
+    else if (S.f === f && S.res) {
+      const exact = S.f.event !== 'past' || sel.ids || opts.includeKept;       // otherwise only the server knows which ones were left alone
+      if (r.count && !r.left && exact) localApply(action, sel, opts);
+      clearSel();
+      if (!exact) $('findSummary').textContent = 'Updating the list…';
+    }
+    reloadQuietly(); refreshTri();
+  }).catch(e => {
+    problem(`Couldn’t confirm the result`, ['The connection to the app broke off, so some emails may already be changed.', 'Check the History tab before trying again; anything listed there can be undone.'], e.message);
+    reloadQuietly(); refreshTri();
+  });
+}
+
+/**
+ * Shows a finished action in the list at once; reloadQuietly() then brings the exact numbers.
+ * sel = { keys } (groups), { ids } (emails) or neither (everything matching).
+ */
+function localApply(action, sel, opts) {
+  const r = S.res, grouped = !!r.groups;
+  const picked = sel.keys || sel.ids ? new Set(sel.keys || sel.ids) : null;
+  const leaves = action === 'trash' || (action === 'archive' && S.f.location === 'inbox') || (action === 'markRead' && S.f.read === 'unread');
+  const keepStarred = action !== 'markRead' && !(opts && opts.includeStarred);
+  const left = (grouped ? r.groups : r.rows).filter(x => {
+    if (picked && !picked.has(key(x))) return true;
+    const n = grouped ? x.n : 1, unread = Number(x.unread);
+    const kept = keepStarred ? Number(x.starred) : 0;            // starred emails this action skipped
+    if (leaves) {
+      const stay = Math.min(n, kept);
+      r.total -= n - stay;
+      r.unread -= unread - Math.min(unread, stay);
+      if (!stay) { if (!grouped) r.sizeKB -= x.sizeKB; return false; }
+      if (grouped) { x.n = stay; x.unread = Math.min(unread, stay); x.inbox = Math.min(x.inbox, stay); }
+      return true;
+    }
+    if (action === 'markRead') { r.unread -= unread; x.unread = grouped ? 0 : false; }
+    if (action === 'archive' && !kept) x.inbox = grouped ? 0 : false;
+    else if (action === 'archive' && grouped) x.inbox = Math.min(x.inbox, kept);
+    return true;
+  });
+  if (grouped) { r.groupCount -= r.groups.length - left.length; r.groups = left; } else r.rows = left;
+}
+
+function askUnsub(senders) {
+  senders = senders || (S.all ? (S.res.groups || []).map(g => g.key) : [...S.keys]);
+  const list = (S.res.groups || []).filter(g => senders.includes(g.key));
+  const noInfo = list.filter(g => !g.unsub).length;
+  askSeq++;
+  modal(`<h3>Unsubscribe from ${count(senders.length, 'sender')}?</h3>
+    <ul>${senders.slice(0, 8).map(s => `<li>${esc(s)}</li>`).join('')}${senders.length > 8 ? `<li class="muted">…and ${senders.length - 8} more</li>` : ''}</ul>
+    <p>This contacts each sender: automatically where they support it, otherwise by sending an unsubscribe email from your address. Some only offer a web page: you get the link, and they count as unsubscribed once you confirm that you did it there.
+    <b>Unsubscribing can't be undone.</b>${noInfo ? ` ${noInfo} selected sender(s) show no unsubscribe option and will probably fail.` : ''}</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="unsubArchive" checked> Also archive their existing emails (undoable; starred emails are kept)</label>
+    <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="go">Unsubscribe</button></div>`);
+  $('go').onclick = () => {
+    const archive = $('unsubArchive').checked, f = S.f;
+    askSeq++;
+    modal('<p class="muted">Unsubscribing… this can take a minute or two.</p>', { busy: true });
+    call('unsubscribe', senders, { archive }).then(r => {
+      if (r.blocked) { problem('Couldn’t unsubscribe', ['No sender was contacted and nothing was changed.', advice(r.blocked)], r.blocked); return; }
+      const icon = { done: '<span class="ok">✓</span>', link: '↗', failed: '<span class="bad">✕</span>', skipped: '…' };
+      const how = x => x.status === 'done' ? (x.method === 'one-click' ? 'unsubscribed' : 'unsubscribe email sent')
+        : x.status === 'link' ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">open the unsubscribe page</a>, then ${pageButton(x.sender, archive)}` : esc(x.note || x.status);
+      modal(`<h3>Unsubscribe results</h3><ul>${r.results.map(x => `<li>${icon[x.status] || ''} ${esc(x.sender)}: ${how(x)}</li>`).join('')}</ul>` +
+        (r.archived && (r.archived.error || r.archived.skipped) ? `<p class="bad">${r.archived.count ? 'Not all' : 'None'} of their existing emails could be archived.</p>${details(r.archived.error || `Gmail refused ${count(r.archived.skipped, 'email')}.`)}` : '') +
+        (r.archived && r.archived.count ? `<p>Archived ${count(r.archived.count, 'existing email')}. <a href="#" onclick="undoAction('${r.archived.actionId}');return false">Undo archive</a></p>` : '') +
+        (r.results.some(x => x.status === 'link') ? `<p class="muted">Senders with a page aren’t unsubscribed yet${archive ? ', and their emails stay where they are until you confirm' : ''}. You can also do this later from History.</p>` : '') +
+        `<div class="foot"><button class="btn primary" onclick="closeModal()">Close</button></div>`);
+      STATS = null;
+      if (S.f === f && S.res) {
+        const gone = new Set(r.results.filter(x => x.status === 'done').map(x => x.sender));
+        if (r.archived && r.archived.count && !r.archived.skipped && !r.archived.error) localApply('archive', { keys: [...gone] }, {});
+        (S.res.groups || []).forEach(g => { if (gone.has(g.key)) g.unsubscribed = true; });
+        clearSel();
+      }
+      reloadQuietly();
+    }).catch(e => problem('Couldn’t confirm the unsubscribes', ['Some senders may already have been contacted.', 'Check “Unsubscribes” in the History tab before trying again.'], e.message));
+  };
+}
+
+/** For senders that only offer a web page: says that you unsubscribed there. */
+const pageButton = (sender, archive) => `<button type="button" class="btn small" data-sender="${esc(sender)}" data-archive="${archive ? 1 : ''}" onclick="pageDone(this)">I unsubscribed there</button>`;
+function pageDone(b) {
+  const d = b.dataset, spot = b.parentElement;
+  b.disabled = true; b.textContent = 'Saving…';
+  call('confirmUnsub', d.sender, { archive: !!d.archive }).then(r => {
+    const a = r.archived;
+    if (spot.isConnected) spot.innerHTML = `<span class="ok">✓</span> ${esc(d.sender)}: unsubscribed` + (!a ? '' : a.error || a.skipped ? ' <span class="bad">Not all of their emails could be archived.</span>'
+      : a.count ? `, ${count(a.count, 'email')} archived. <a href="#" onclick="undoAction('${a.actionId}');return false">Undo archive</a>` : '');
+    STATS = null; reloadQuietly();
+  }).catch(e => { b.disabled = false; b.textContent = 'Try again'; b.title = advice(e.message); });
+}
+
+/* ---------------- triage ---------------- */
+const T = { status: 'candidate', rule: '', page: 0, sample: '', order: 'date:desc', res: null, keys: new Set(), all: false };   // sample: which random 75, or ''
+const TRI_VIEWS = { candidate: 'Archive candidates', unsure: 'Unsure', keep: 'Keep' };
+const TRI_HINT = { candidate: 'Old login codes and old promotions with nothing that protects them. The app sees only the subject and the first lines, so look through the list before you archive.',
+  unsure: 'No rule is sure enough, so these stay in your inbox. You can still handle them in Clean up.', keep: 'Protected. Triage never archives these.' };
+const TRI_EMPTY = { candidate: 'Nothing to archive here.', unsure: 'No unsure emails.', keep: 'No protected emails.' };
+let triSeq = 0;
+const refreshTri = () => { if ($('tab-triage').classList.contains('on')) loadTri(); else T.res = null; };
+const triOpts = () => ({ status: T.status, rule: T.rule, page: T.page, sample: T.sample, order: T.order });
+/** Changes what is listed. The selection goes, because it belongs to the old list. */
+function triGo(change, focus) { Object.assign(T, { page: 0, sample: '' }, change, { res: null, all: false }); T.keys.clear(); loadTri(); if (focus) $('triSummary').focus(); }
+/** Loads the list; one that is already shown stays until the new one arrives. */
+function loadTri() {
+  const seq = ++triSeq, order = T.order;
+  if (!T.res) { $('triSummary').textContent = 'Going through your inbox…'; $('triList').innerHTML = $('triTools').innerHTML = $('triBanner').innerHTML = ''; triBar(); } else renderTri();
+  call('triage', triOpts()).then(r => {
+    if (seq !== triSeq) return;
+    if (T.order !== order) { loadTri(); return; }      // sorted differently meanwhile
+    T.res = r; T.page = r.page;
+    const shown = new Set(r.rows.map(m => m.id));
+    T.keys.forEach(k => { if (!shown.has(k)) T.keys.delete(k); });
+    if (r.stop) { T.keys.clear(); T.all = false; }
+    if (!$('triRules').dataset.edited) fillTriRules(r.rules);
+    renderTri();
+  }).catch(e => {
+    if (seq !== triSeq) return;
+    T.res = null; triBar();
+    $('triSummary').textContent = 'Couldn’t go through your inbox.';
+    $('triList').innerHTML = `<p>${esc(advice(e.message))}</p><button class="btn" onclick="loadTri()">Try again</button>${details(e.message)}`;
+  });
+}
+function renderTri() {
+  const r = T.res; if (!r) return;
+  const fk = document.activeElement && document.activeElement.dataset.fk, list = r.rows, pick = r.status === 'candidate' && !r.stop;
+  $('triStop').innerHTML = !r.stop ? '' : `<div class="banner"><b>You can look, but not archive here yet.</b> ${
+    r.errors.length ? `A rule can’t be read: ${esc(r.errors[0])}` : /compared with Gmail/.test(r.stop) ? 'The index has to be compared with Gmail first. Press “Sync with Gmail”, or wait for the background runs.'
+    : 'The app is still indexing your mail, so it may not know everyone you’ve written to. Archiving opens by itself when indexing is done.'}</div>`;
+  $('triViews').innerHTML = Object.entries(TRI_VIEWS).map(([k, t]) => `<button type="button" data-fk="tv:${k}" class="${k === T.status ? 'on' : ''}" aria-pressed="${k === T.status}" onclick="triGo({ status: '${k}', rule: '' })">${t} (${num(r.counts[k])})</button>`).join('');
+  $('triSummary').textContent = !r.total ? TRI_EMPTY[r.status] : r.sample ? `${count(list.length, 'email')} picked at random from ${num(r.total)}` : count(r.total, 'email') + (r.pages > 1 ? ` · showing ${num(r.first + 1)}–${num(r.first + list.length)}` : '');
+  $('triTools').innerHTML = `<p class="hint" style="margin:0 0 8px">${TRI_HINT[r.status]}</p><div class="tritools">` +
+    (r.status === 'candidate' ? `<select data-fk="tr" aria-label="Rule" onchange="triGo({ rule: this.value })"><option value="">Both rules (${num(r.counts.candidate)})</option><option value="news" ${T.rule === 'news' ? 'selected' : ''}>Newsletters and promotions (${num(r.byRule.news)})</option><option value="code" ${T.rule === 'code' ? 'selected' : ''}>Login codes (${num(r.byRule.code)})</option></select>` : '') +
+    (r.sample ? '<button class="btn small" data-fk="ts" onclick="triSample()">Another 75</button><button class="btn small" data-fk="ta" onclick="triGo({})">Show all</button>'
+      : r.total > 75 ? '<button class="btn small" data-fk="ts" onclick="triSample()" title="A mixed sample shows faster whether a rule works">Check 75 at random</button>' : '') + '</div>';
+  const all = list.length > 0 && list.every(m => T.keys.has(m.id)), th = sortHead(T.order, 'sortTri');
+  $('triList').innerHTML = !list.length ? '' : `<table><colgroup>${pick ? '<col class="c-check">' : ''}<col class="c-date hide-sm"><col class="hide-sm" style="width:28%"><col>${r.status === 'keep' ? '' : '<col class="c-keep">'}<col style="width:34px"></colgroup>
+    <thead><tr>${pick ? `<th><label class="pick"><input type="checkbox" data-fk="t:all" ${T.all || all ? 'checked' : ''} onclick="pickTri(null, this.checked)" aria-label="Select all shown"></label></th>` : ''}${th('date', 'Date', 'hide-sm')}${th('from', 'From', 'hide-sm')}${th('subject', 'Subject<span class="not-sm"> and reason</span>', '', ['from', 'From'], ['date', 'Date'])}${r.status === 'keep' ? '' : '<th></th>'}<th></th></tr></thead><tbody>` +
+    list.map((m, i) => {
+      const on = pick && (T.all || T.keys.has(m.id)), who = esc(m.fromName || m.fromEmail), subject = esc(m.subject || '(no subject)');
+      return `<tr class="${on ? 'sel' : ''}">${pick ? `<td><label class="pick"><input type="checkbox" data-fk="t:${esc(m.id)}" aria-label="Select ${subject}" ${on ? 'checked' : ''} onclick="pickTri(${i}, this.checked)"></label></td>` : ''}
+        <td class="hide-sm muted">${esc(m.date)}</td><td class="hide-sm" title="${esc(m.fromEmail)}"><div class="line1">${who}</div><div class="line2">${esc(m.fromEmail)}</div></td>
+        <td title="${subject}"><div class="line2 only-sm">${who} · ${esc(m.date)}</div><div class="line1">${m.unread ? `<b>${subject}</b>` : subject}${m.starred ? '<span class="tag">★ starred</span>' : ''}</div><div class="why" title="${esc(m.why)}">${esc(m.why)}</div><div class="line2">${esc(m.snippet)}</div></td>
+        ${r.status === 'keep' ? '' : `<td class="n"><button class="btn small" data-fk="k:${esc(m.id)}" aria-label="Always keep emails from ${who}" title="Always keep emails from ${esc(m.fromEmail)}" onclick="keepTri(${i})">Keep<span class="not-sm"> sender</span></button></td>`}
+        <td class="n"><a target="_blank" href="${GMAIL}all/${esc(m.threadId)}" title="Open in Gmail" aria-label="Open in Gmail">↗</a></td></tr>`;
+    }).join('') + '</tbody></table>' + (r.pages > 1 ? `<div class="pager"><button class="btn" data-fk="tprev" ${r.page ? '' : 'disabled'} onclick="triGo({ page: ${r.page - 1} }, true)">← Previous</button>
+      <span class="muted">Page ${num(r.page + 1)} of ${num(r.pages)}</span><button class="btn" data-fk="tnext" ${r.page < r.pages - 1 ? '' : 'disabled'} onclick="triGo({ page: ${r.page + 1} }, true)">Next →</button></div>` : '');
+  $('triBanner').innerHTML = T.all ? `<div class="banner">All <b>${count(r.total, 'email')}</b> are selected, including those not shown. <button onclick="clearTri()">Clear selection</button></div>`
+    : all && pick && r.pages > 1 ? `<div class="banner">The ${count(list.length, 'email')} shown are selected. <button onclick="T.all=true;renderTri()">Select all ${count(r.total, 'email')}</button></div>` : '';
+  const el = fk && byFocusKey(fk);
+  if (el) el.focus({ preventScroll: true });
+  triBar();
+}
+function triBar() {
+  const n = !T.res ? 0 : T.all ? T.res.total : T.keys.size;
+  $('tribar').classList.toggle('on', n > 0 && $('tab-triage').classList.contains('on'));
+  $('triCount').textContent = `${count(n, 'email')} selected`;
+}
+function pickTri(i, on) { T.all = false; (i === null ? T.res.rows : [T.res.rows[i]]).forEach(m => on ? T.keys.add(m.id) : T.keys.delete(m.id)); renderTri(); }
+function clearTri() { T.keys.clear(); T.all = false; renderTri(); }
+function triSample() { triGo({ rule: T.rule, sample: String(Math.random()) }); }
+/** What the selection stands for. The server judges each email again before it archives anything. */
+function triSel() { const filter = { triage: 'candidate', rule: T.rule, groupBy: 'none', location: 'inbox' }; return T.all ? { filter } : { filter, ids: [...T.keys] }; }
+function keepTri(i) {
+  const m = T.res.rows[i], set = on => call('keepSender', m.fromEmail, on).then(() => { refreshTri(); return true; })
+    .catch(e => { problem('Couldn’t save that', ['Your emails are unchanged.', /compared|busy|quota/i.test(e.message) ? advice(e.message) : e.message.replace(/^Error: /, '')], e.message); refreshTri(); });
+  T.res.rows = T.res.rows.filter(x => { if (x.fromEmail !== m.fromEmail) return true; T.keys.delete(x.id); return false; });   // at once; the reload corrects the numbers
+  T.all = false; renderTri();
+  $('triSummary').focus({ preventScroll: true });
+  set(true).then(ok => ok && toast(`Emails from ${m.fromEmail} are always kept now.`, () => { $('toast').classList.remove('on'); set(false); }));
+}
+function fillTriRules(x) { $('triKeep').value = x.keep; $('triCode').value = x.codeDays; $('triNews').value = x.newsDays; }
+$('triRules').oninput = () => { $('triRules').dataset.edited = 1; $('triMsg').textContent = 'Not saved yet'; };
+function saveTri() {
+  const b = $('triSave'), box = [$('triKeep'), $('triCode'), $('triNews')];
+  b.disabled = true; box.forEach(x => { x.readOnly = true; }); $('triMsg').textContent = 'Saving…';
+  call('saveTriageRules', ...box.map(x => x.value)).then(r => {
+    if (r.error) { $('triMsg').innerHTML = `<span class="bad">Not saved:</span> ${esc(r.error)}`; return; }
+    delete $('triRules').dataset.edited; $('triMsg').textContent = 'Saved'; triGo({ rule: T.rule });
+  }).catch(e => { $('triMsg').innerHTML = `<span class="bad">Couldn’t confirm the save.</span> ${esc(advice(e.message))}`; })
+    .finally(() => { b.disabled = false; box.forEach(x => { x.readOnly = false; }); });
+}
+
+/* ---------------- organize ---------------- */
+const O = { view: 'todo', res: null, picked: new Set(), label: new Map(), open: null, peek: null };   // label: your own choices, by sender
+const ORG_VIEWS = { todo: 'To sort', rare: 'Newsletters you rarely read', people: 'People you’ve written to', skipped: 'Skipped' };
+const ORG_EMPTY = { todo: 'Nothing left to sort here.', rare: 'No newsletters that you rarely read.', people: 'No unsorted emails from people you’ve written to.', skipped: 'You haven’t skipped anyone.' };
+const labelOf = g => O.label.get(g.key) ?? g.suggested;
+let orgSeq = 0;
+const refreshOrg = () => { if ($('tab-organize').classList.contains('on')) loadOrg(); };
+function orgView(v) { O.view = v; O.res = null; O.picked.clear(); O.open = O.peek = null; loadOrg(); }
+/** Loads the list; one that is already shown stays until the new one arrives. */
+function loadOrg() {
+  const seq = ++orgSeq;
+  if (!O.res) { $('orgSummary').textContent = 'Looking through your senders…'; $('orgList').innerHTML = ''; updateSortBar(); }
+  else renderOrg();
+  call('organize', { view: O.view, location: $('orgWhere').value }).then(r => {
+    if (seq !== orgSeq) return;
+    O.res = r;
+    const shown = new Set(r.groups.map(g => g.key));
+    O.picked.forEach(k => { if (!shown.has(k)) O.picked.delete(k); });
+    if (!shown.has(O.open)) O.open = O.peek = null;
+    renderOrg();
+  }).catch(e => {
+    if (seq !== orgSeq) return;
+    O.res = null; updateSortBar();
+    $('orgSummary').textContent = 'Couldn’t load your senders.';
+    $('orgList').innerHTML = `<p>${esc(advice(e.message))}</p><button class="btn" onclick="loadOrg()">Try again</button>${details(e.message)}`;
+  });
+}
+/** Why a label is suggested, so it can be judged without opening the emails. */
+function orgWhy(g) {
+  if (O.view === 'people') return 'Stays in the inbox unless you choose a label';
+  if (g.suggested) return `${num(g.votes[0][1])} of ${count(g.n, 'email')} look${g.n === 1 ? 's' : ''} like ${g.suggested}`;
+  return g.votes.length ? 'Mixed: ' + g.votes.slice(0, 3).map(v => `${num(v[1])} ${v[0]}`).join(', ') : 'No clear topic';
+}
+function renderOrg() {
+  const r = O.res; if (!r) return;
+  const fk = document.activeElement && document.activeElement.dataset.fk;
+  $('orgLegend').innerHTML = `<ul>${r.folders.map(F => `<li><b>${esc(F.name)}</b>: ${esc(F.hint)}. <span class="muted">${F.when ? `Leaves the inbox: ${esc(F.when)}.` : 'Stays in the inbox.'}</span></li>`).join('')}</ul>`;
+  $('orgViews').innerHTML = Object.entries(ORG_VIEWS).map(([k, t]) => `<button type="button" data-fk="v:${k}" class="${k === O.view ? 'on' : ''}" aria-pressed="${k === O.view}" onclick="orgView('${k}')">${t} (${num(r.views[k])})</button>`).join('');
+  const total = r.views[O.view], list = r.groups;
+  $('orgSummary').textContent = total ? `${count(total, 'sender')} · ${count(r.emails, 'email')}` + (total > list.length ? ` · showing the ${num(list.length)} biggest` : '') : ORG_EMPTY[O.view];
+  const ready = list.filter(labelOf), all = ready.length > 0 && ready.every(g => O.picked.has(g.key));
+  $('orgList').innerHTML = (O.view === 'rare' && total ? '<div class="banner">You leave most of these unread, so unsubscribing may suit you better than a label. <button onclick="showTab(\'cleanup\');preset(PRESETS.findIndex(p => p[0] === \'Unsubscribe candidates\'))">Open Unsubscribe candidates</button></div>' : '') +
+    (list.length ? `<table class="org"><colgroup><col class="c-check"><col><col class="c-num"><col class="c-label"><col class="c-skip"></colgroup>
+    <thead><tr><th><label class="pick"><input type="checkbox" data-fk="o:all" ${all ? 'checked' : ''} ${ready.length ? '' : 'disabled'} onclick="pickAllOrg(this.checked)" aria-label="Tick all shown that have a label"></label></th><th>Sender</th><th class="n">Emails</th><th class="hide-sm">Label</th><th class="hide-sm"></th></tr></thead><tbody>` +
+    list.map((g, i) => {
+      const L = labelOf(g), on = O.picked.has(g.key), open = O.open === g.key, name = esc(g.name || g.key);
+      return `<tr class="${on ? 'sel' : ''}"><td><label class="pick"><input type="checkbox" data-fk="o:${esc(g.key)}" aria-label="Sort ${name}" ${on ? 'checked' : ''} ${L ? '' : 'disabled title="Choose a label first"'} onclick="pickOrg(${i}, this.checked)"></label></td>
+        <td title="${esc(g.key)}"><div class="line1"><button type="button" class="peekbtn" data-fk="q:${esc(g.key)}" aria-expanded="${open}" title="Show the newest emails" onclick="peekOrg(${i})">${name}</button>${g.unsub ? '<span class="tag">newsletter</span>' : ''}${g.known ? '<span class="tag">you wrote</span>' : ''}</div>
+          ${g.name ? `<div class="line2">${esc(g.key)}</div>` : ''}<div class="line2">${esc(orgWhy(g))}</div></td>
+        <td class="n">${num(g.n)}</td>
+        <td class="o-label"><select data-fk="l:${esc(g.key)}" aria-label="Label for ${name}" onchange="labelOrg(${i}, this.value)"><option value="">Choose a label…</option>${r.folders.map(F => `<option ${F.name === L ? 'selected' : ''}>${esc(F.name)}</option>`).join('')}</select></td>
+        <td class="o-skip"><button class="btn small" data-fk="s:${esc(g.key)}" aria-label="${O.view === 'skipped' ? 'Bring back' : 'Skip'} ${name}" onclick="skipOrg(${i})">${O.view === 'skipped' ? 'Bring back' : 'Skip'}</button></td></tr>` +
+        (open ? `<tr><td colspan="5" class="peekcell">${peekHtml(O.peek)}</td></tr>` : '');
+    }).join('') + '</tbody></table>' : '');
+  const el = fk && byFocusKey(fk);
+  if (el) el.focus({ preventScroll: true });
+  updateSortBar();
+}
+function updateSortBar() {
+  const list = O.res ? O.res.groups.filter(g => O.picked.has(g.key)) : [];
+  $('sortbar').classList.toggle('on', list.length > 0 && $('tab-organize').classList.contains('on'));
+  $('sortCount').textContent = `${count(list.length, 'sender')} · ${count(list.reduce((n, g) => n + g.n, 0), 'email')}`;
+}
+function pickOrg(i, on) { const k = O.res.groups[i].key; on ? O.picked.add(k) : O.picked.delete(k); renderOrg(); }
+function pickAllOrg(on) { O.res.groups.forEach(g => on && labelOf(g) ? O.picked.add(g.key) : O.picked.delete(g.key)); renderOrg(); }
+/** Choosing a label also ticks the sender. */
+function labelOrg(i, label) { const k = O.res.groups[i].key; O.label.set(k, label); label ? O.picked.add(k) : O.picked.delete(k); renderOrg(); }
+function peekOrg(i) {
+  const k = O.res.groups[i].key;
+  O.open = O.open === k ? null : k; O.peek = null;
+  renderOrg();
+  if (O.open === null) return;
+  call('peek', { groupBy: 'sender', location: $('orgWhere').value }, k).then(p => { if (O.open === k) { O.peek = p; renderOrg(); } })
+    .catch(e => { if (O.open === k) { O.peek = { error: e.message }; renderOrg(); } });
+}
+function skipOrg(i) {
+  const g = O.res.groups[i], on = O.view !== 'skipped';
+  const set = v => call('setSkipped', g.key, v).then(refreshOrg).catch(e => { problem('Couldn’t save that', ['Your emails are unchanged.', advice(e.message)], e.message); refreshOrg(); });
+  O.picked.delete(g.key);
+  O.res.groups.splice(i, 1); O.res.views[O.view]--; O.res.emails -= g.n; O.res.views[on ? 'skipped' : 'todo']++;   // at once; the reload corrects the numbers
+  renderOrg();
+  $('orgSummary').focus({ preventScroll: true });
+  set(on);
+  toast(on ? `Skipped ${g.name || g.key}. Their emails are unchanged.` : `${g.name || g.key} is back in the list.`, () => { $('toast').classList.remove('on'); set(!on); });
+}
+
+function askSort() {
+  const choices = O.res.groups.filter(g => O.picked.has(g.key)).map(g => ({ sender: g.key, label: labelOf(g) }));
+  confirmSort(choices, { location: $('orgWhere').value, archive: true, includeStarred: false });
+}
+/** The choices are fixed here, so what you confirm is what was previewed. */
+function confirmSort(choices, opts) {
+  const seq = ++askSeq;
+  modal('<p class="muted">Checking what this would change…</p>');
+  call('sortPreview', choices, opts).then(p => {
+    if (seq !== askSeq || !$('modal').classList.contains('on')) return;
+    modal(`<h3>Sort ${count(p.count, 'email')} from ${count(p.senders, 'sender')}?</h3>
+      <table class="tally"><colgroup><col><col class="c-num"><col style="width:45%"></colgroup><thead><tr><th>Label</th><th class="n">Emails</th><th>Leaving the inbox</th></tr></thead><tbody id="tally"></tbody></table>
+      <p>${p.protected ? `<b>${num(p.protected)}</b> starred email${p.protected === 1 ? ' is' : 's are'} skipped. ` : ''}Archived emails stay in Gmail under their label. You can undo this from History.</p>
+      ${p.leaving ? `<label class="pick" style="gap:8px"><input type="checkbox" id="sortOut" ${opts.archive ? 'checked' : ''}> Also archive ${count(p.leaving, 'email')}, as listed above</label>` : ''}
+      ${p.protected || opts.includeStarred ? `<label class="pick" style="gap:8px"><input type="checkbox" id="sortStar" ${opts.includeStarred ? 'checked' : ''}> Include starred emails</label>` : ''}
+      <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button>${p.count ? '<button class="btn primary" id="go">Sort</button>' : ''}</div>`);
+    const tally = () => { $('tally').innerHTML = p.labels.map(L => `<tr><td>${esc(L.name)}</td><td class="n">${num(L.count)}</td><td>${opts.archive && L.leaving ? `${num(L.leaving)} <span class="muted">(${esc(L.when)})</span>` : '<span class="muted">none</span>'}</td></tr>`).join(''); };
+    tally();
+    if ($('sortOut')) $('sortOut').onchange = e => { opts = Object.assign({}, opts, { archive: e.target.checked }); tally(); };
+    if ($('sortStar')) $('sortStar').onchange = e => confirmSort(choices, Object.assign({}, opts, { includeStarred: e.target.checked }));
+    if (p.count) $('go').onclick = () => doSort(choices, Object.assign({}, opts, { shown: p.shown, shownLeaving: p.shownLeaving }));
+  }).catch(e => { if (seq === askSeq) problem('Couldn’t sort the emails', ['Nothing was changed.', advice(e.message)], e.message); });
+}
+function doSort(choices, opts) {
+  askSeq++;
+  modal('<p class="muted">Sorting… large selections can take a minute.</p>', { busy: true });
+  call('sortSenders', choices, opts).then(r => {
+    closeModal(); STATS = null;
+    $('labelList').dataset.loaded = '';                              // new labels may exist now
+    if (r.skipped || r.error) partly('sort', r);
+    else {
+      toast(result(r), r.actionId);
+      const done = new Set(choices.map(c => c.sender));
+      if (O.res && !r.left) {
+        const left = O.res.groups.filter(g => !done.has(g.key));
+        O.res.views[O.view] -= O.res.groups.length - left.length;
+        O.res.emails -= O.res.groups.reduce((n, g) => n + (done.has(g.key) ? g.n : 0), 0);
+        O.res.groups = left;
+      }
+      O.picked.clear();
+    }
+    refreshOrg(); reloadQuietly();
+  }).catch(e => {
+    problem('Couldn’t confirm the result', ['The connection to the app broke off, so some emails may already be sorted.', 'Check the History tab before trying again; anything listed there can be undone.'], e.message);
+    refreshOrg(); reloadQuietly();
+  });
+}
+
+let toastTimer;
+/** undo: the id of a logged action, or a function. */
+function toast(text, undo) {
+  $('toastText').textContent = text;
+  $('toastUndo').style.display = undo ? '' : 'none';
+  $('toastUndo').onclick = () => typeof undo === 'function' ? undo() : undoAction(undo);
+  $('toast').classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 10000);
+}
+function undoAction(id) {
+  $('toast').classList.remove('on');
+  modal('<p class="muted">Undoing…</p>', { busy: true });
+  call('undo', id).then(r => { closeModal(); toast((r.count || !r.skipped ? `Undone: ${r.description}` : 'Nothing was undone') + (r.skipped ? `. ${count(r.skipped, 'email')} ${r.skipped === 1 ? 'is' : 'are'} private or ${r.trash ? 'no longer in Gmail’s Trash' : 'missing from the index'} and ${r.skipped === 1 ? 'was' : 'were'} left alone.${r.trash ? '' : ` Undo stays available for ${r.skipped === 1 ? 'it' : 'them'} in History.`}` : '') + (r.refetch ? '. They are back in Gmail now; this app lists them again after the next background runs.' : '')); STATS = null; reloadQuietly(); refreshOrg(); refreshTri(); if ($('tab-history').classList.contains('on')) loadHistory(); })
+    .catch(e => /compared with Gmail first/.test(e.message) ? problem('Couldn’t undo yet', ['Nothing was changed.', advice(e.message)], e.message)
+      : /already undone/i.test(e.message) ? problem('Already undone', ['This action was undone before, so nothing was changed now.'])
+      : problem('Couldn’t undo everything', ['Some emails may still be changed. It’s safe to press Undo again in the History tab.', advice(e.message)], e.message));
+}
+
+/* ---------------- sync ---------------- */
+function syncGmail() {
+  const b = $('syncBtn');
+  b.disabled = true; b.textContent = 'Syncing…';
+  call('syncNow').then(r => {
+    renderHealth(r.health);
+    toast(r.busy ? 'A background run is busy. Try again in about 5 minutes, or let it do the comparison.' : r.health.state === 'paused' ? `${num(r.health.done)} of ≈ ${num(r.health.rows)} emails compared. Press Sync again to continue.` :
+      r.changed ? `Synced: ${num(r.changed)} email${r.changed === 1 ? '' : 's'} updated.` : 'Already up to date with Gmail.');
+    if (!r.changed) return;
+    STATS = null;
+    reloadQuietly(); refreshOrg(); refreshTri();
+    if ($('tab-insights').classList.contains('on')) loadInsights();
+  }).catch(e => { loadProgress(); problem('Couldn’t sync with Gmail', ['Your emails are unchanged; the list here may be out of date.', advice(e.message)], e.message); })
+    .finally(() => { b.disabled = false; b.textContent = 'Sync with Gmail'; });
+}
+
+/* ---------------- history ---------------- */
+/** The newest 50 rows; the older ones open with a button. */
+const older = rows => rows.slice(0, 50).join('') + (rows.length > 50 ? `</tbody><tbody><tr><td colspan="3"><button class="btn small" onclick="this.closest('tbody').hidden=true;this.closest('tbody').nextElementSibling.hidden=false">Show ${num(rows.length - 50)} older</button></td></tr></tbody><tbody hidden>${rows.slice(50).join('')}` : '');
+function loadHistory() {
+  $('hActions').innerHTML = '<p class="muted">Loading…</p>';
+  call('getHistory').then(h => {
+    $('hActions').innerHTML = h.actions.length ? `<table><colgroup><col style="width:150px"><col><col style="width:90px"></colgroup>
+      <thead><tr><th>When</th><th>What</th><th></th></tr></thead><tbody>` + older(h.actions.map(a =>
+      `<tr><td class="muted">${esc(a.time)}</td><td title="${esc(a.description)}">${esc(a.description)}${a.started && !a.undone ? '<span class="tag">not finished</span>' : ''}</td>
+       <td class="n">${a.undone ? '<span class="muted">undone</span>' : `<button class="btn small" onclick="undoAction('${esc(a.actionId)}')">Undo</button>`}</td></tr>`)) + '</tbody></table>'
+      : '<p class="muted">No actions yet.</p>';
+    $('hUnsubs').innerHTML = h.unsubscribes.length ? `<table><colgroup><col style="width:150px"><col><col style="width:30%"></colgroup>
+      <thead><tr><th>When</th><th>Sender</th><th>Result</th></tr></thead><tbody>` + older(h.unsubscribes.map(u =>
+      `<tr><td class="muted">${esc(u.time)}</td><td title="${esc(u.sender)}">${esc(u.sender)}</td>
+       <td>${u.status === 'done' ? `<span class="ok">✓</span> ${esc(u.method)}` : u.status === 'link' ? `<a href="${esc(u.note)}" target="_blank" rel="noopener">open page ↗</a>${u.open ? `<div>${pageButton(u.sender)}</div>` : ''}` : `<span class="bad">✕</span> ${esc(u.note)}`}</td></tr>`)) + '</tbody></table>'
+      : '<p class="muted">No unsubscribes yet.</p>';
+  }).catch(e => { $('hActions').innerHTML = `<p>Couldn’t load the history. ${esc(advice(e.message))}</p>${details(e.message)}`; });
+}
+
+/* ---------------- insights ---------------- */
+let chartsReady = false;
+google.charts.load('current', { packages: ['corechart'] });
+google.charts.setOnLoadCallback(() => { chartsReady = true; if (STATS) charts(STATS); });
+function loadInsights() {
+  if (STATS) { renderInsights(STATS); return; }
+  $('cards').innerHTML = '<p class="muted">Loading…</p>';
+  call('getStats').then(d => { STATS = d; renderInsights(d); }).catch(e => { $('cards').innerHTML = `<div>Couldn’t load the insights. ${esc(advice(e.message))}${details(e.message)}</div>`; });
+}
+function renderInsights(d) {
+  const t = d.totals;
+  $('cards').innerHTML = [['Received', t.received], ['In inbox', t.inbox], ['Unread', t.unread], ['Sent', t.sent], ['Senders', t.senders], ['Newsletter senders', t.newsletters]]
+    .map(([l, v]) => `<div class="card"><div class="v">${num(v)}</div><div class="l">${l}</div></div>`).join('');
+  const c = d.cleanup;
+  $('cleanupHint').textContent = c.since ? `Done with this app since ${c.since}, without anything you undid` : 'Nothing cleaned up with this app yet';
+  $('cleanup').innerHTML = [['Archived', num(c.archived)], ['Moved to Trash', num(c.trashed)], ['Size of trashed emails', c.trashed && c.sizeUnknown === c.trashed ? '–' : (c.estimated ? '≈ ' : '') + size(c.trashedKB)], ['Labelled', num(c.labelled)], ['Unsubscribed senders', num(c.unsubscribed)]]
+    .map(([l, v]) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  $('cleanupNote').textContent = (c.trashed ? 'Trashed emails free their space once Gmail deletes them, after 30 days or when you empty Trash. ' : '') + (c.archived ? 'Archived emails still use space. ' : '') +
+    (c.sizeUnknown ? `The size of ${count(c.sizeUnknown, 'trashed email')} isn’t known, so the real total is higher.` : '');
+  $('people').innerHTML = d.peopleUnread.length ? `<table><colgroup><col><col class="c-num"><col class="c-date"></colgroup>
+    <thead><tr><th>Sender</th><th class="n">Unread</th><th>Last</th></tr></thead><tbody>` + d.peopleUnread.map(p =>
+    `<tr><td title="${esc(p.email)}"><div class="line1"><a href="${GMAIL}search/${encodeURIComponent('from:' + p.email + ' is:unread')}" target="_blank">${esc(p.name || p.email)}</a></div><div class="line2">${esc(p.email)}</div></td>
+     <td class="n">${num(p.unread)}</td><td class="muted">${esc(p.last)}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="muted">Nothing unread from people you write to.</p>';
+  const names = { bills: 'Bills & payments', appointments: 'Appointments & bookings', shipping: 'Orders & shipping', security: 'Security & logins' };
+  $('topics').innerHTML = `<table><colgroup><col><col class="c-num"><col style="width:70px"></colgroup><tbody>` + Object.entries(d.topicUnread).map(([k, v]) =>
+    `<tr><td>${names[k]}</td><td class="n">${num(v)}</td><td class="n"><a href="#" onclick="openFind({topic:'${k}',read:'unread',groupBy:'none',location:'any'});return false">show</a></td></tr>`).join('') + '</tbody></table>';
+  heat(d.heat);
+  charts(d);
+}
+function heat(h) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const max = Math.max(1, ...h.flat()), rgb = css('--heat-rgb');
+  let html = '<table class="heat"><colgroup><col style="width:36px">' + '<col>'.repeat(24) + '</colgroup><tr><th></th>' +
+    Array.from({ length: 24 }, (_, i) => `<th>${i % 3 === 0 ? i : ''}</th>`).join('') + '</tr>';
+  h.forEach((row, i) => {
+    html += `<tr><th>${days[i]}</th>` + row.map((v, hr) =>
+      `<td title="${days[i]} ${hr}:00–${hr + 1}:00 · ${num(v)} emails" style="background:rgba(${rgb},${(0.06 + 0.94 * v / max).toFixed(2)})"></td>`).join('') + '</tr>';
+  });
+  $('heat').innerHTML = html + '</table>';
+}
+function charts(d) {
+  if (!chartsReady || !$('tab-insights').classList.contains('on') || !d.months.length) return;
+  const text = css('--text-secondary'), grid = css('--border');
+  new google.visualization.LineChart($('months')).draw(
+    google.visualization.arrayToDataTable([['Month', 'Received', 'Sent'], ...d.months]), {
+      backgroundColor: css('--surface-1'), fontName: 'system-ui', fontSize: 12, colors: [css('--series-1'), css('--series-2')], lineWidth: 2,
+      legend: { position: 'top', alignment: 'end', textStyle: { color: text } },
+      hAxis: { textStyle: { color: text }, gridlines: { color: 'transparent' }, baselineColor: grid, showTextEvery: Math.max(1, Math.ceil(d.months.length / 12)) },
+      vAxis: { textStyle: { color: text }, gridlines: { color: grid }, minorGridlines: { count: 0 }, baselineColor: grid, format: 'short' },
+      chartArea: { left: 48, right: 16, top: 28, bottom: 36 }, focusTarget: 'category',
+      crosshair: { trigger: 'focus', orientation: 'vertical', color: grid } });
+}
+window.addEventListener('resize', () => STATS && charts(STATS));
+
+/* ---------------- private ---------------- */
+function loadPrivate() { call('getPrivateText').then(t => { $('privateText').value = t; $('privateText').dataset.loaded = 1; }); }
+/** One save at a time: a second one would only wait for the first. */
+function privateBusy(on) { $('privateBtn').disabled = $('privateText').readOnly = on; }
+function askPrivate() {
+  const text = $('privateText').value, msg = $('privateMsg');
+  if (WAITING && !text.trim()) {
+    modal(`<h3>Start without a Private list?</h3><p>The app will index all your emails: sender, recipients, subject, date and the first lines. You can still make senders private later, which removes them from the index.</p>
+      <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="go">Start indexing</button></div>`);
+    $('go').onclick = () => { closeModal(); savePrivate(text); };
+    return;
+  }
+  privateBusy(true);
+  msg.textContent = 'Checking what this would remove…';
+  call('previewPrivate', text).then(p => {
+    privateBusy(false);
+    if (p.error) { msg.innerHTML = `<span class="bad">Not saved.</span> ${esc(p.error)}`; return; }
+    msg.textContent = '';
+    if (!p.remove) { savePrivate(text); return; }
+    const most = p.remove > p.total / 5;
+    modal(`<h3>Make ${count(p.remove, 'email')} private?</h3>
+      ${most ? `<p class="bad"><b>That’s ${pct(p.remove, p.total)} of your indexed emails.</b> Check that no entry is too broad.</p>` : ''}
+      <p>They disappear from this app, out of ${num(p.total)} indexed. Nothing changes in Gmail. If you remove an entry later, its emails have to be fetched again, which can take days for a large number.</p>
+      <ul>${p.entries.slice(0, 10).map(e => `<li>${esc(e)}</li>`).join('')}${p.entries.length > 10 ? `<li class="muted">…and ${num(p.entries.length - 10)} more</li>` : ''}</ul>
+      <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn ${most ? 'danger' : 'primary'}" id="go">Save Private list</button></div>`);
+    $('go').onclick = () => { closeModal(); savePrivate(text); };
+  }).catch(e => { privateBusy(false); msg.innerHTML = `<span class="bad">Not saved.</span> ${esc(advice(e.message))}${details(e.message)}`; });
+}
+function savePrivate(text) {
+  privateBusy(true);
+  $('privateMsg').textContent = WAITING ? 'Saving and starting…' : 'Saving and removing matching emails from the index. This can take a minute…';
+  call('savePrivate', text)
+    .then(r => { STATS = null; O.res = null; T.res = null; T.keys.clear(); T.all = false; reloadQuietly(); loadPrivate(); loadProgress(); $('privateMsg').textContent = r.started
+      ? `Saved ${count(r.saved, 'entry', 'entries')}. Indexing starts within a minute and goes on in the background, so you can close this page.` : r.pending
+      ? `Saved ${count(r.saved, 'entry', 'entries')}. The index is busy right now, so already-indexed copies are hidden and will be removed by the next background run.`
+      : `Saved ${count(r.saved, 'entry', 'entries')} · removed ${count(r.removed, 'already-indexed email')}.`; })
+    .catch(e => { $('privateMsg').innerHTML = `<span class="bad">Couldn’t confirm the save.</span> Reload the page to check the list. ${details(e.message)}`; })
+    .finally(() => privateBusy(false));
+}
+
+/* start on Clean up with the unsubscribe candidates */
+preset(PRESETS.findIndex(p => p[0] === 'Unsubscribe candidates'));
+</script>
+</body>
+</html>
