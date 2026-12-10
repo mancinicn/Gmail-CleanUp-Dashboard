@@ -118,6 +118,12 @@
   .selinfo { display: flex; align-items: center; gap: 4px; }
   .acts { display: flex; gap: 8px; align-items: center; }
   .acts .apart { margin-left: 20px; }
+  .acts { flex-wrap: wrap; max-width: 760px; }
+  .picks { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .btn.pick[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--series-1); }
+  .btn.pick[aria-pressed="true"]::before { content: "✓ "; }
+  .pickname { display: none; width: 130px; }
+  .pickname.on { display: inline-block; }
   .combo { display: grid; grid-template-columns: max-content 1fr; gap: 10px 12px; align-items: center; }
   .combo select, .combo input { width: 100%; }
   .combo .muted { grid-column: 2; margin-top: -6px; font-size: 12px; }
@@ -337,11 +343,19 @@
     <span class="selinfo"><span class="count" id="selCount" role="status"></span>
       <button class="btn" onclick="clearSel()" title="Clear selection" aria-label="Clear selection">✕</button></span>
     <span class="acts">
-    <button class="btn" onclick="ask('archive')">Archive</button>
-    <button class="btn" onclick="ask('markRead')">Mark read</button>
-    <button class="btn" onclick="askCombo()" title="Several changes at once: place, read status, labels">Actions…</button><datalist id="labelList"></datalist>
-    <button class="btn" id="unsubBtn" onclick="askUnsub()">Unsubscribe</button>
-    <button class="btn danger apart" onclick="ask('trash')">Trash</button>
+    <span class="picks" role="group" aria-label="Choose actions, then Preview">
+    <button class="btn pick" data-pick="location:archive" aria-pressed="false">Archive</button>
+    <button class="btn pick" data-pick="location:inbox" aria-pressed="false">Move to inbox</button>
+    <button class="btn pick" data-pick="read:read" aria-pressed="false">Mark read</button>
+    <button class="btn pick" data-pick="read:unread" aria-pressed="false">Mark unread</button>
+    <button class="btn pick" data-pick="addLabel" aria-pressed="false">+ Label</button>
+    <input class="pickname" id="pickAdd" list="labelList" aria-label="Label to add" placeholder="Label to add">
+    <button class="btn pick" data-pick="removeLabel" aria-pressed="false">− Label</button>
+    <input class="pickname" id="pickRemove" list="labelList" aria-label="Label to remove" placeholder="Label to remove">
+    <button class="btn pick" id="unsubBtn" data-pick="unsub" aria-pressed="false">Unsubscribe</button>
+    </span><datalist id="labelList"></datalist>
+    <button class="btn primary" id="pickGo" onclick="previewPicks()" disabled>Preview</button>
+    <button class="btn danger apart" onclick="ask('trash')" title="Trash works on its own">Trash</button>
     </span>
   </div>
   <div class="actionbar" id="sortbar" role="region" aria-label="Sort the ticked senders">
@@ -543,7 +557,7 @@ function filters() {
 const S = { f: null, res: null, keys: new Set(), all: false, open: null, peek: null, full: false };   // open/peek: the expanded sender and its emails; full: all of them, not only the newest
 let findSeq = 0;                                       // only the newest search may update the list
 function selectionSize() { return S.all ? S.res.total : S.keys.size; }
-function clearSel() { S.keys.clear(); S.all = false; renderResults(); }
+function clearSel() { S.keys.clear(); S.all = false; resetPicks(); renderResults(); }
 
 function runFind(userSearch, page) {
   if (userSearch) document.querySelectorAll('#presets button').forEach(b => b.classList.remove('on'));
@@ -552,7 +566,7 @@ function runFind(userSearch, page) {
   S.f = Object.assign(page == null ? filters() : Object.assign({}, S.f), { page: page || 0 }); S.keys.clear(); S.all = false; S.res = null; S.open = S.peek = null;
   if (page == null) renderFilters();
   $('findSummary').textContent = 'Searching…'; $('findResults').innerHTML = ''; $('selBanner').innerHTML = '';
-  $('actionbar').classList.remove('on');
+  $('actionbar').classList.remove('on'); resetPicks();
   call('find', S.f).then(r => { if (seq === findSeq) { S.res = r; renderResults(); } })
     .catch(e => {
       if (seq !== findSeq) return;
@@ -746,28 +760,40 @@ const VERB = { archive: 'Archive', markRead: 'Mark as read', trash: 'Move to Tra
 /** Asks for confirmation. The selection is fixed here, so what you confirm is what was previewed. */
 function ask(action) { confirmAct(action, selection(), {}); }
 
-/** Actions…: several changes in one step, one preview, one confirmation, one Undo. */
-function askCombo(c, note) {
-  c = c || {};
-  const sel = c.sel || selection(), pick = (id, cur, list) => `<select id="${id}">` + list.map(([v, t]) => `<option value="${v}"${(cur || '') === v ? ' selected' : ''}>${t}</option>`).join('') + '</select>';
-  loadLabels();
-  modal(`<h3>Several changes at once</h3>
-    <div class="combo">
-      <label for="cLoc">Place</label>${pick('cLoc', c.location, [['', 'Leave as is'], ['archive', 'Archive'], ['inbox', 'Move to inbox']])}
-      <label for="cRead">Read status</label>${pick('cRead', c.read, [['', 'Leave as is'], ['read', 'Mark read'], ['unread', 'Mark unread']])}
-      <label for="cAdd">Add label</label><input id="cAdd" list="labelList" placeholder="None" value="${esc(c.addLabel || '')}">
-      <label for="cRem">Remove label</label><input id="cRem" list="labelList" placeholder="None" value="${esc(c.removeLabel || '')}">
-    </div>` + (note ? `<p class="bad">${esc(note)}</p>` : '') +
-    `<p class="muted">You see what would change before anything happens. Starred and Private emails are protected as usual.</p>
-    <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="cNext">Preview</button></div>`);
-  $('cNext').onclick = () => {
-    const ch = { location: $('cLoc').value, read: $('cRead').value, addLabel: $('cAdd').value.trim(), removeLabel: $('cRem').value.trim() };
-    if (!ch.location && !ch.read && !ch.addLabel && !ch.removeLabel) return askCombo(Object.assign({ sel }, ch), 'Choose at least one change.');
-    confirmCombo(sel, ch, {});
-  };
+/** The action panel: clicking an action only chooses it; Preview shows everything chosen, Apply does it in one step. */
+let PICK = {};
+function resetPicks() {
+  PICK = {};
+  document.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  document.querySelectorAll('.pickname').forEach(x => { x.value = ''; x.classList.remove('on'); });
+  $('pickGo').disabled = true;
 }
+function togglePick(b) {
+  const [k, v] = b.dataset.pick.split(':'), on = b.getAttribute('aria-pressed') !== 'true';
+  if (v) document.querySelectorAll(`.pick[data-pick^="${k}:"]`).forEach(x => x.setAttribute('aria-pressed', 'false'));   // archive or inbox, read or unread
+  b.setAttribute('aria-pressed', String(on));
+  if (k === 'addLabel' || k === 'removeLabel') {
+    const box = $(k === 'addLabel' ? 'pickAdd' : 'pickRemove');
+    box.classList.toggle('on', on);
+    if (on) { loadLabels(); box.focus(); } else box.value = '';
+  }
+  PICK = {};
+  document.querySelectorAll('.pick[aria-pressed="true"]').forEach(x => { const [a, c] = x.dataset.pick.split(':'); PICK[a] = c || true; });
+  $('pickGo').disabled = !Object.keys(PICK).length;
+  $('pickGo').textContent = Object.keys(PICK).length > 1 ? `Preview ${Object.keys(PICK).length} actions` : 'Preview';
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.pick'); if (b) togglePick(b); });
+function previewPicks() {
+  const ch = { location: PICK.location || '', read: PICK.read || '', addLabel: PICK.addLabel ? $('pickAdd').value.trim() : '', removeLabel: PICK.removeLabel ? $('pickRemove').value.trim() : '', unsub: !!PICK.unsub && $('unsubBtn').style.display !== 'none' };
+  if (PICK.addLabel && !ch.addLabel) return $('pickAdd').focus();
+  if (PICK.removeLabel && !ch.removeLabel) return $('pickRemove').focus();
+  if (!ch.location && !ch.read && !ch.addLabel && !ch.removeLabel) return ch.unsub ? askUnsub() : null;
+  confirmCombo(selection(), ch, {});
+}
+function pickedSenders() { return S.all ? (S.res.groups || []).map(g => g.key) : [...S.keys]; }
 function confirmCombo(sel, ch, opts) {
-  const seq = ++askSeq, back = msg => askCombo(Object.assign({ sel }, ch), msg);
+  const seq = ++askSeq, back = msg => msg ? problem('Couldn’t preview these actions', ['Nothing was changed.', advice(msg)], msg) : closeModal();
+  const senders = ch.unsub ? pickedSenders() : [];
   modal('<p class="muted">Checking what this would change…</p>');
   call('previewCombo', sel, ch, opts).then(p => {
     if (seq !== askSeq || !$('modal').classList.contains('on')) return;
@@ -776,20 +802,26 @@ function confirmCombo(sel, ch, opts) {
       <p>From ${count(p.senders, 'sender')}. Each email gets only the changes it needs:</p><ul>${p.parts.map(line).join('')}</ul>` +
       (p.kept ? `<p><b>${num(p.kept)}</b> that may still matter ${p.kept === 1 ? 'is' : 'are'} left where ${p.kept === 1 ? 'it is' : 'they are'}.</p>` : '') +
       '<p>This is one action in History, with one Undo that puts every email back as it was.</p>' +
+      (senders.length ? `<p><b>Then unsubscribe from ${count(senders.length, 'sender')}.</b> This contacts each sender and <b>can’t be undone</b>.</p>` : '') +
       (p.sample.length ? `<p class="muted" style="margin-bottom:2px">For example:</p><ul>${p.sample.map(s => `<li><span class="muted">${esc(s.date)}</span> · ${esc(s.from)} — ${esc(s.subject || '(no subject)')}</li>`).join('')}</ul>` : '') +
       (p.protected || opts.includeStarred ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="incStar" ${opts.includeStarred ? 'checked' : ''}> Include starred emails</label>` : '') +
       `<div class="foot"><button class="btn" id="cBack">Back</button><button class="btn" onclick="closeModal()">Cancel</button>` +
-      (p.count ? '<button class="btn primary" id="go">Apply</button>' : '') + '</div>');
+      (p.count || senders.length ? '<button class="btn primary" id="go">Apply</button>' : '') + '</div>');
     $('cBack').onclick = () => back();
-    if (p.count) $('go').onclick = () => doCombo(sel, ch, Object.assign({}, opts, { shown: p.shown }));
+    if ($('go')) $('go').onclick = () => p.count ? doCombo(sel, ch, Object.assign({}, opts, { shown: p.shown }), senders) : runUnsub(senders, false, '');
     if ($('incStar')) $('incStar').onchange = e => confirmCombo(sel, ch, Object.assign({}, opts, { includeStarred: e.target.checked }));
   }).catch(e => { if (seq === askSeq) back(String(e.message || e).replace(/^Error: /, '')); });
 }
-function doCombo(sel, ch, opts) {
+function doCombo(sel, ch, opts, senders) {
   askSeq++;
   modal('<p class="muted">Working… large selections can take a minute.</p>', { busy: true });
   call('actCombo', sel, ch, opts).then(r => {
-    closeModal(); STATS = null;
+    STATS = null;
+    if (senders && senders.length && !r.error) {       // the changes are done: now unsubscribe, and show both in one result
+      runUnsub(senders, false, r.count ? `<p><span class="ok">✓</span> ${esc(result(r))} <a href="#" onclick="undoAction('${esc(r.actionId)}');return false">Undo these changes</a></p>` : '');
+      return;
+    }
+    closeModal();
     if (r.skipped || r.error) { partly('combined', r); if (r.count) clearSel(); }
     else { toast(result(r), r.actionId); clearSel(); }
     if (r.count) $('labelList').dataset.loaded = '';
@@ -903,8 +935,12 @@ function askUnsub(senders) {
     <b>Unsubscribing can't be undone.</b>${noInfo ? ` ${noInfo} selected sender(s) show no unsubscribe option and will probably fail.` : ''}</p>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="unsubArchive" checked> Also archive their existing emails (undoable; starred emails are kept)</label>
     <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="go">Unsubscribe</button></div>`);
-  $('go').onclick = () => {
-    const archive = $('unsubArchive').checked, f = S.f;
+  $('go').onclick = () => runUnsub(senders, $('unsubArchive').checked, '');
+}
+/** Unsubscribes, then shows the results; before = what else was just done, shown first. */
+function runUnsub(senders, archive, before) {
+  const f = S.f;
+  {
     askSeq++;
     modal('<p class="muted">Unsubscribing… this can take a minute or two.</p>', { busy: true });
     call('unsubscribe', senders, { archive }).then(r => {
@@ -912,7 +948,7 @@ function askUnsub(senders) {
       const icon = { done: '<span class="ok">✓</span>', link: '↗', failed: '<span class="bad">✕</span>', skipped: '…' };
       const how = x => x.status === 'done' ? (x.method === 'one-click' ? 'unsubscribed' : 'unsubscribe email sent')
         : x.status === 'link' ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">open the unsubscribe page</a>, then ${pageButton(x.sender, archive)}` : esc(x.note || x.status);
-      modal(`<h3>Unsubscribe results</h3><ul>${r.results.map(x => `<li>${icon[x.status] || ''} ${esc(x.sender)}: ${how(x)}</li>`).join('')}</ul>` +
+      modal(`<h3>${before ? 'Done' : 'Unsubscribe results'}</h3>${before}<ul>${r.results.map(x => `<li>${icon[x.status] || ''} ${esc(x.sender)}: ${how(x)}</li>`).join('')}</ul>` +
         (r.archived && (r.archived.error || r.archived.skipped) ? `<p class="bad">${r.archived.count ? 'Not all' : 'None'} of their existing emails could be archived.</p>${details(r.archived.error || `Gmail refused ${count(r.archived.skipped, 'email')}.`)}` : '') +
         (r.archived && r.archived.count ? `<p>Archived ${count(r.archived.count, 'existing email')}. <a href="#" onclick="undoAction('${r.archived.actionId}');return false">Undo archive</a></p>` : '') +
         (r.results.some(x => x.status === 'link') ? `<p class="muted">Senders with a page aren’t unsubscribed yet${archive ? ', and their emails stay where they are until you confirm' : ''}. You can also do this later from History.</p>` : '') +
@@ -926,7 +962,7 @@ function askUnsub(senders) {
       }
       reloadQuietly();
     }).catch(e => problem('Couldn’t confirm the unsubscribes', ['Some senders may already have been contacted.', 'Check “Unsubscribes” in the History tab before trying again.'], e.message));
-  };
+  }
 }
 
 /** For senders that only offer a web page: says that you unsubscribed there. */
