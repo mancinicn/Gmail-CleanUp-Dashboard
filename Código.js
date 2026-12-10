@@ -175,7 +175,7 @@ function repairIds_() {
   const bad = n > 0 ? sh.getRange(2, COL.id + 1, n, 1).getValues().map(r => r[0]).filter(id => !idOk_(id)) : [];
   if (bad.length) relist_();
   p.setProperty('IDS_CHECKED', `${bad.length} of ${Math.max(0, n)} damaged`);
-  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+  CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
   Logger.log(`Message id check: ${bad.length} of ${Math.max(0, n)} rows have a damaged id` +
     (bad.length ? ` (for example ${bad.slice(0, 3).join(', ')}). Fetching those emails again.` : '.'));
 }
@@ -262,7 +262,7 @@ function incremental_() {
   }
   append_(sh, rows, mark);
   p.setProperty('INCR_SINCE', String(runStarted));
-  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+  CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
 }
 
 const META_HEADERS = ['From', 'To', 'Cc', 'Subject', 'List-Unsubscribe'];
@@ -522,7 +522,7 @@ function savePrivate(text) {
     if (entries.length) sh.getRange(2, 1, entries.length, 1).setValues(entries.map(e => [safe_(e)]));
     if (old > entries.length) sh.getRange(2 + entries.length, 1, old - entries.length, 1).clearContent();
   });
-  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+  CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
   if (startIndexing_()) return { saved: entries.length, removed: 0, pending: false, started: true };
   try { return { saved: entries.length, removed: purgePrivate_(), pending: false }; }
   catch (e) { Logger.log('Private emails will be removed by the next background run: ' + e); return { saved: entries.length, removed: 0, pending: true }; }
@@ -538,7 +538,7 @@ function purgePrivate_() {
       if (sh) keepRows_(sh, width, r => !isPrivateAddr_(r[col], ex), r => r.forEach((v, i) => { if (typeof v === 'string') r[i] = safe_(v); }));
     });
     props().deleteProperty('PURGE_PENDING');
-    CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+    CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
     return removed;
   });
 }
@@ -686,7 +686,7 @@ function fillSizes_() {
         return [JSON.stringify(sizesOf_(r[2], ids).map((v, k) => v !== null ? v : kb.has(ids[k]) ? kb.get(ids[k]) : ''))];
       }));
     });
-    CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+    CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
   }
   props().setProperty('SIZES_FILLED', todo.size ? 'estimated' : 'none');
   Logger.log(`Sizes of trashed emails: ${todo.size} earlier actions completed.`);
@@ -1058,7 +1058,7 @@ function actCombo(sel, choices, opts) {
  */
 const SUGGEST_HIDE_DAYS = 30;
 function suggestions() {
-  const cache = CacheService.getScriptCache(), hit = cache.get('suggest');
+  const cache = CacheService.getScriptCache(), hit = cache.get('suggest2');
   const hidden = hiddenSuggestions_();
   let all;
   if (hit) all = JSON.parse(hit);
@@ -1086,7 +1086,7 @@ function suggestions() {
       const t = triage({ status: 'candidate' });
       if (!t.stop) all.splice(2, 0, { id: 'triage', title: 'Ready for Triage', text: 'Emails your Triage rules would archive. You check them there first.', action: 'triage', count: t.counts.candidate, senders: 0, examples: [] });
     } catch (e) { Logger.log('Triage card skipped: ' + e); }
-    cache.put('suggest', JSON.stringify(all), 600);
+    cache.put('suggest2', JSON.stringify(all), 600);
   }
   return { cards: all.filter(c => c.count > 0 && !hidden[c.id]), hidden: all.filter(c => c.count > 0 && hidden[c.id]).length };
 }
@@ -1191,7 +1191,7 @@ function execute_(action, title, senders, steps) {
  */
 function updateIndex_(changes, mark) {
   try { withIndex_(() => { applyNow_(changes); rewind_(mark); }); } catch (e) { Logger.log('The index will be updated by the next sync: ' + e); }
-  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+  CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
 }
 
 /**
@@ -1762,7 +1762,7 @@ function unsubLog_(res) {
       sh.getRange(1, 1, 1, 5).setValues([['time', 'sender', 'method', 'status', 'note']]).setFontWeight('bold');
     }
     sh.appendRow([new Date(), safe_(res.sender), res.method || '', res.status, safe_(res.url || res.note || '')]);
-    CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+    CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
   });
 }
 
@@ -1928,7 +1928,7 @@ function applyHistory_() {
       return changed;
     });
     if (n === null) continue;
-    if (n) CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+    if (n) CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
     return n;
   }
   throw new Error('The index is busy. Try again in a minute.');
@@ -2032,7 +2032,7 @@ function recheck() {
     props().setProperties({ COMPARE: JSON.stringify({ reason: 'restored', since: Date.now(), done: 0 }), REFETCH: '1', PURGE_PENDING: '1' });
     props().deleteProperty('FORMULAS_CHECKED');
   });
-  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+  CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
   Logger.log('Actions are paused until the index has been compared with Gmail.');
 }
 
@@ -2086,7 +2086,7 @@ function compareAll_() {
     changed += r.changed; c.done += r.compared; c.before = oldest;
     save(c);
   }
-  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
+  CacheService.getScriptCache().removeAll(['stats', 'suggest2']);
   return changed;
 }
 
