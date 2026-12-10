@@ -175,7 +175,7 @@ function repairIds_() {
   const bad = n > 0 ? sh.getRange(2, COL.id + 1, n, 1).getValues().map(r => r[0]).filter(id => !idOk_(id)) : [];
   if (bad.length) relist_();
   p.setProperty('IDS_CHECKED', `${bad.length} of ${Math.max(0, n)} damaged`);
-  CacheService.getScriptCache().remove('stats');
+  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
   Logger.log(`Message id check: ${bad.length} of ${Math.max(0, n)} rows have a damaged id` +
     (bad.length ? ` (for example ${bad.slice(0, 3).join(', ')}). Fetching those emails again.` : '.'));
 }
@@ -262,7 +262,7 @@ function incremental_() {
   }
   append_(sh, rows, mark);
   p.setProperty('INCR_SINCE', String(runStarted));
-  CacheService.getScriptCache().remove('stats');
+  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
 }
 
 const META_HEADERS = ['From', 'To', 'Cc', 'Subject', 'List-Unsubscribe'];
@@ -522,7 +522,7 @@ function savePrivate(text) {
     if (entries.length) sh.getRange(2, 1, entries.length, 1).setValues(entries.map(e => [safe_(e)]));
     if (old > entries.length) sh.getRange(2 + entries.length, 1, old - entries.length, 1).clearContent();
   });
-  CacheService.getScriptCache().remove('stats');
+  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
   if (startIndexing_()) return { saved: entries.length, removed: 0, pending: false, started: true };
   try { return { saved: entries.length, removed: purgePrivate_(), pending: false }; }
   catch (e) { Logger.log('Private emails will be removed by the next background run: ' + e); return { saved: entries.length, removed: 0, pending: true }; }
@@ -538,7 +538,7 @@ function purgePrivate_() {
       if (sh) keepRows_(sh, width, r => !isPrivateAddr_(r[col], ex), r => r.forEach((v, i) => { if (typeof v === 'string') r[i] = safe_(v); }));
     });
     props().deleteProperty('PURGE_PENDING');
-    CacheService.getScriptCache().remove('stats');
+    CacheService.getScriptCache().removeAll(['stats', 'suggest']);
     return removed;
   });
 }
@@ -686,7 +686,7 @@ function fillSizes_() {
         return [JSON.stringify(sizesOf_(r[2], ids).map((v, k) => v !== null ? v : kb.has(ids[k]) ? kb.get(ids[k]) : ''))];
       }));
     });
-    CacheService.getScriptCache().remove('stats');
+    CacheService.getScriptCache().removeAll(['stats', 'suggest']);
   }
   props().setProperty('SIZES_FILLED', todo.size ? 'estimated' : 'none');
   Logger.log(`Sizes of trashed emails: ${todo.size} earlier actions completed.`);
@@ -731,8 +731,10 @@ function eventDays_(text, sent) {
 }
 
 /** Builds the row test for a filter object (shared by Find, preview and actions). */
-function matcher_(f, contacts) {
+function matcher_(f, contacts, data) {
   f = f || {};
+  const bySender = Number(f.inactive) > 0 || f.neverRead === '1' ? senderFacts_(data) : null;
+  const inactiveD = Number(f.inactive) > 0 ? new Date(Date.now() - Number(f.inactive) * 86400000) : null;
   const fromD = f.from ? new Date(f.from + 'T00:00:00') : null;
   const toD = f.to ? new Date(f.to + 'T23:59:59') : null;
   const olderD = Number(f.olderThanDays) > 0 ? new Date(Date.now() - Number(f.olderThanDays) * 86400000) : null;
@@ -765,9 +767,27 @@ function matcher_(f, contacts) {
     if (label && !lc(r[COL.labels]).split('|').some(l => l.includes(label))) return false;
     if (topic && !topic.test(r[COL.subject] + ' ' + r[COL.snippet])) return false;
     if (text && !lc(r[COL.subject] + ' ' + r[COL.snippet] + ' ' + r[COL.fromName] + ' ' + r[COL.fromEmail]).includes(text)) return false;
+    if (bySender) {
+      const s = bySender.get(r[COL.fromEmail]);
+      if (inactiveD && !(s && s.last < inactiveD)) return false;                 // the sender's newest email is older than that
+      if (f.neverRead === '1' && !(s && s.read === 0)) return false;              // you never opened any of their emails
+    }
     if (f.event) { const e = eventOf_(r, today); if (!e || (f.event !== 'all' && e.status !== f.event)) return false; }
     return true;
   };
+}
+/** Per sender, over all received emails not in Trash: newest date and how many were read. */
+function senderFacts_(data) {
+  if (!data) throw new Error('Sender filters need the index.');
+  const m = new Map();
+  data.forEach(r => {
+    if (r[COL.sent] === true || inTrash_(r)) return;
+    const k = r[COL.fromEmail], s = m.get(k) || { last: 0, read: 0 };
+    if (r[COL.date] > s.last) s.last = r[COL.date];
+    if (r[COL.unread] !== true) s.read++;
+    m.set(k, s);
+  });
+  return m;
 }
 
 // What the column titles in the web app sort by.
@@ -797,7 +817,7 @@ function find(f) {
 function find_(f) {
   f = f || {};
   const { data, contacts } = load_();
-  const match = matcher_(f, contacts);
+  const match = matcher_(f, contacts, data);
   let hits = data.filter(match);
   const out = { total: hits.length, unread: hits.filter(r => r[COL.unread] === true).length,
                 groupBy: f.groupBy || 'sender', location: f.location || 'any', truncated: false };
@@ -873,7 +893,7 @@ function emailRow_(r) {
 function peek(f, key, all) {
   f = f || {};
   const { data, contacts } = load_();
-  const match = matcher_(f, contacts), col = f.groupBy === 'domain' ? COL.domain : COL.fromEmail;
+  const match = matcher_(f, contacts, data), col = f.groupBy === 'domain' ? COL.domain : COL.fromEmail;
   const hits = data.filter(r => String(r[col]) === String(key) && match(r)).sort((a, b) => b[COL.date] - a[COL.date]);
   return { total: hits.length, rows: hits.slice(0, all === true ? FIND_MAX : 10).map(r => Object.assign(emailRow_(r), f.event ? { event: eventOf_(r) } : {})) };
 }
@@ -915,7 +935,7 @@ function plan_(action, sel, opts, context) {
     judge = triager_(data, contacts, rules);
   }
   const candidate = r => { const j = judge(r); return j.status === 'candidate' && (!f.rule || j.rule === f.rule); };
-  const match = matcher_(f, contacts);
+  const match = matcher_(f, contacts, data);
   const keyCol = (f.groupBy || 'sender') === 'domain' ? COL.domain : COL.fromEmail;
   let keys = sel.keys ? new Set(sel.keys.map(String)) : null;
   const ids = sel.ids ? new Set(sel.ids.map(String)) : null;
@@ -1032,6 +1052,60 @@ function actCombo(sel, choices, opts) {
   return Object.assign(execute_('combined', parts.map(x => x.title).join(' + '), senders.size, comboSteps_(parts)), { left });
 }
 
+/**
+ * Web app: the Home page. Cards with ready-made clean-ups, counted from the index. Each card is a Clean up filter,
+ * so "Review" and "Archive…" use the normal list, preview, confirmation and Undo. Starred and Private emails are not counted.
+ */
+const SUGGEST_HIDE_DAYS = 30;
+function suggestions() {
+  const cache = CacheService.getScriptCache(), hit = cache.get('suggest');
+  const hidden = hiddenSuggestions_();
+  let all;
+  if (hit) all = JSON.parse(hit);
+  else {
+    const { data, contacts } = load_(), ex = getPrivate_();
+    const base = { location: 'inbox', direction: 'received', groupBy: 'sender', sort: 'count' };
+    const defs = [
+      { id: 'inactive', title: 'Senders who stopped writing', text: 'No email from them in over a year, but their emails are still in your inbox.', action: 'archive', filter: Object.assign({}, base, { inactive: '365' }) },
+      { id: 'unopened', title: 'Newsletters you never open', text: 'Newsletters with 5 or more emails, none of them ever opened.', action: 'review', filter: Object.assign({}, base, { newsletter: 'yes', neverRead: '1', minEmails: '5' }) },
+      { id: 'events', title: 'Past events', text: 'Invitations, bookings and tickets whose date has passed.', action: 'archive', filter: Object.assign({}, base, { event: 'past' }) },
+      { id: 'oldunread', title: 'Old unread', text: 'Unread for over a year and still in your inbox.', action: 'review', filter: Object.assign({}, base, { read: 'unread', olderThanDays: '365' }) },
+      { id: 'promos', title: 'Old promotions', text: 'Promotions older than 30 days, still in your inbox.', action: 'archive', filter: Object.assign({}, base, { category: 'promotions', olderThanDays: '30' }) },
+    ];
+    all = defs.map(d => {
+      const match = matcher_(d.filter, contacts, data), per = new Map();
+      data.forEach(r => {
+        if (r[COL.starred] === true || !match(r) || isPrivateRow_(r, ex)) return;
+        const k = String(r[COL.fromEmail]), g = per.get(k) || { n: 0, name: String(r[COL.fromName] || k) };
+        g.n++; per.set(k, g);
+      });
+      const groups = [...per.values()].filter(g => g.n >= (Number(d.filter.minEmails) || 1)).sort((a, b) => b.n - a.n);
+      return Object.assign(d, { count: groups.reduce((n, g) => n + g.n, 0), senders: groups.length, examples: groups.slice(0, 3).map(g => g.name) });
+    });
+    try {
+      const t = triage({ status: 'candidate' });
+      if (!t.stop) all.splice(2, 0, { id: 'triage', title: 'Ready for Triage', text: 'Emails your Triage rules would archive. You check them there first.', action: 'triage', count: t.counts.candidate, senders: 0, examples: [] });
+    } catch (e) { Logger.log('Triage card skipped: ' + e); }
+    cache.put('suggest', JSON.stringify(all), 600);
+  }
+  return { cards: all.filter(c => c.count > 0 && !hidden[c.id]), hidden: all.filter(c => c.count > 0 && hidden[c.id]).length };
+}
+function hiddenSuggestions_() {
+  const now = Date.now(), h = JSON.parse(props().getProperty('SUGGEST_HIDDEN') || '{}');
+  Object.keys(h).forEach(k => { if (!(h[k] > now)) delete h[k]; });
+  return h;
+}
+/** Web app: "Not now" hides a card for 30 days; on = false shows all hidden cards again. */
+function hideSuggestion(id, on) {
+  const h = on === false ? {} : hiddenSuggestions_();
+  if (on !== false) {
+    if (!/^[a-z]{1,20}$/.test(String(id))) throw new Error('Unknown suggestion.');
+    h[id] = Date.now() + SUGGEST_HIDE_DAYS * 86400000;
+  }
+  props().setProperty('SUGGEST_HIDDEN', JSON.stringify(h));
+  return suggestions();
+}
+
 /** Web app: what an action would do, without doing it. */
 function preview(action, sel, opts) {
   const p = plan_(action, sel, opts);
@@ -1117,7 +1191,7 @@ function execute_(action, title, senders, steps) {
  */
 function updateIndex_(changes, mark) {
   try { withIndex_(() => { applyNow_(changes); rewind_(mark); }); } catch (e) { Logger.log('The index will be updated by the next sync: ' + e); }
-  CacheService.getScriptCache().remove('stats');
+  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
 }
 
 /**
@@ -1688,7 +1762,7 @@ function unsubLog_(res) {
       sh.getRange(1, 1, 1, 5).setValues([['time', 'sender', 'method', 'status', 'note']]).setFontWeight('bold');
     }
     sh.appendRow([new Date(), safe_(res.sender), res.method || '', res.status, safe_(res.url || res.note || '')]);
-    CacheService.getScriptCache().remove('stats');
+    CacheService.getScriptCache().removeAll(['stats', 'suggest']);
   });
 }
 
@@ -1854,7 +1928,7 @@ function applyHistory_() {
       return changed;
     });
     if (n === null) continue;
-    if (n) CacheService.getScriptCache().remove('stats');
+    if (n) CacheService.getScriptCache().removeAll(['stats', 'suggest']);
     return n;
   }
   throw new Error('The index is busy. Try again in a minute.');
@@ -1958,7 +2032,7 @@ function recheck() {
     props().setProperties({ COMPARE: JSON.stringify({ reason: 'restored', since: Date.now(), done: 0 }), REFETCH: '1', PURGE_PENDING: '1' });
     props().deleteProperty('FORMULAS_CHECKED');
   });
-  CacheService.getScriptCache().remove('stats');
+  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
   Logger.log('Actions are paused until the index has been compared with Gmail.');
 }
 
@@ -2012,7 +2086,7 @@ function compareAll_() {
     changed += r.changed; c.done += r.compared; c.before = oldest;
     save(c);
   }
-  CacheService.getScriptCache().remove('stats');
+  CacheService.getScriptCache().removeAll(['stats', 'suggest']);
   return changed;
 }
 

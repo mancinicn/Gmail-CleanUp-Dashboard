@@ -517,6 +517,22 @@ undo(y.actionId);ok('…and undone exactly',!inb(e)&&!U(e)&&inb(f)&&!U(f)&&!has(
 const no=[[{}],[{addLabel:'X',removeLabel:'x'}],[{location:'trash'}],[{read:'maybe'}],[{addLabel:'Inbox'}],[{removeLabel:'TRASH'}]].filter(([c])=>{try{previewCombo(sel,c,{});return false;}catch(err){return true;}}).length;
 let m='';try{actCombo(sel,ch,{});}catch(err){m=err.message;}
 ok('combo: empty, contradictory or Gmail-own choices are refused; no apply without a preview',no===6&&/Preview/.test(m),[no,m]);}
+// ---- Home: suggestions
+{const o1=add('gone@quiet.test','old news',{days:400}),o2=add('gone@quiet.test','older news',{days:500}),o3=add('gone@quiet.test','starred',{days:450,star:true});
+const a1=add('busy@quiet.test','recent',{days:3}),a2=add('busy@quiet.test','old',{days:420});
+const n=[...Array(5)].map((_,i)=>add('never@opened.test','letter '+i,{unsub:true,days:10+i})),k=[...Array(5)].map((_,i)=>add('some@opened.test','letter '+i,{unsub:true,days:10+i,read:i===0}));
+let sg=suggestions();const C=id=>sg.cards.find(c=>c.id===id);
+const fg=find(Object.assign({},C('inactive').filter)).groups.map(g=>g.key);
+ok('Home: inactive senders found, active ones not',fg.includes('gone@quiet.test')&&!fg.includes('busy@quiet.test'),fg);
+ok('Home: cards count without starred emails',C('inactive')&&C('inactive').examples.length>0,sg.cards.map(c=>[c.id,c.count]));
+const u=find(Object.assign({},C('unopened').filter)).groups.map(g=>g.key);
+ok('Home: never-opened newsletters, not ones you opened',u.includes('never@opened.test')&&!u.includes('some@opened.test'),u);
+const pv=preview('archive',{filter:C('inactive').filter},{}),z=act('archive',{filter:C('inactive').filter},{shown:pv.shown});
+ok('Home: Archive from a card uses the normal preview and skips starred',z.count>=2&&!inb(o1)&&!inb(o2)&&inb(o3)&&inb(a1)&&inb(a2)&&pv.protected>=1,[pv.count,pv.protected,z]);
+undo(z.actionId);ok('…and can be undone',inb(o1)&&inb(o2));
+sg=hideSuggestion('inactive');ok('Home: Not now hides a card',!sg.cards.some(c=>c.id==='inactive')&&sg.hidden>=1);
+sg=hideSuggestion(null,false);ok('…and Show all brings it back',sg.cards.some(c=>c.id==='inactive'));
+let hm='';try{hideSuggestion('x;y');}catch(e){hm=e.message;}ok('Home: odd card ids refused',/Unknown/.test(hm),hm);}
 ok('runtime is recorded',Object.keys(JSON.parse(PROPS.RUNTIME_LOG)).length>0);
 `;
 // Apps Script takes // inside backticks for a comment when it serves the page, which stops the whole page

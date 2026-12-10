@@ -13,7 +13,7 @@ const SpreadsheetApp={flush(){},openById:()=>SS};
 const PROPS={SHEET_ID:'x',HISTORY_ID:'100',BACKFILL_DONE:'1',COMPARED_AT:'1',SYNC_OK:String(Date.now())};
 const PropertiesService={getScriptProperties:()=>({getProperty:k=>PROPS[k]??null,setProperty:(k,v)=>{PROPS[k]=v;},setProperties:o=>Object.assign(PROPS,o),deleteProperty:k=>{delete PROPS[k];}})};
 const Session={getScriptTimeZone:()=>'Europe/Berlin'};
-const CacheService={getScriptCache:()=>({get:()=>null,put(){},remove(){}})};
+const CacheService={getScriptCache:()=>({get:()=>null,put(){},remove(){},removeAll(){}})};
 let LOCK_BUSY=false;
 let INDEX_BUSY=false;const LockService={getScriptLock:()=>({tryLock:()=>!LOCK_BUSY,releaseLock(){}}),getUserLock:()=>({tryLock:()=>!INDEX_BUSY,releaseLock(){}})};
 const Utilities={sleep(){},getUuid:()=>crypto.randomUUID(),formatDate:(d,t,f)=>d.toISOString().slice(0,f.length>10?16:10).replace('T',' '),base64EncodeWebSafe:btoa};

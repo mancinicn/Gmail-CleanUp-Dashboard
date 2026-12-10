@@ -44,6 +44,14 @@
   section, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
   .wide { grid-column: 1 / -1; }
+  .sugg { display: grid; gap: 10px; }
+  .sug { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .sug h3 { margin: 0 0 2px; font-size: 14px; }
+  .sug p { margin: 2px 0 0; font-size: 13px; }
+  .sug-n { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+  .sug-n small { display: block; font-size: 11px; font-weight: 400; color: var(--text-secondary); }
+  .sug-a { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  @media (max-width: 640px) { .sug { grid-template-columns: 60px 1fr; } .sug-a { grid-column: 1 / -1; justify-content: flex-start; } }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 12px; }
   .card .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .card .l { color: var(--text-secondary); font-size: 12px; }
@@ -205,7 +213,8 @@
   <header>
     <div><h1>Gmail Manager</h1><div class="muted" id="account" style="font-size:12px;overflow-wrap:anywhere"></div></div>
     <nav>
-      <button data-tab="cleanup" class="on" aria-current="page">Clean up</button>
+      <button data-tab="home" class="on" aria-current="page">Home</button>
+      <button data-tab="cleanup">Clean up</button>
       <button data-tab="triage">Triage</button>
       <button data-tab="organize">Organize</button>
       <button data-tab="insights">Insights</button>
@@ -217,8 +226,18 @@
     <button class="btn small" id="syncBtn" onclick="syncGmail()" title="Bring in changes made in Gmail: archived, read, starred, labelled or deleted emails">Sync with Gmail</button></div>
   <div id="health" role="status"></div>
 
+  <!-- ================= HOME ================= -->
+  <div class="tab on" id="tab-home">
+    <section>
+      <h2>Suggestions</h2>
+      <p class="hint">Ready-made clean-ups from your index. Nothing changes until you confirm, and everything can be undone from History. Starred and Private emails are left out.</p>
+      <div id="sugg" class="sugg"></div>
+      <p class="muted" id="suggHidden" style="margin:8px 0 0"></p>
+    </section>
+  </div>
+
   <!-- ================= CLEAN UP ================= -->
-  <div class="tab on" id="tab-cleanup">
+  <div class="tab" id="tab-cleanup">
     <section>
       <form id="ff" onsubmit="event.preventDefault(); runFind(true)">
         <div class="searchrow">
@@ -255,6 +274,8 @@
           <label class="f">Sort groups by <select name="sort"><option value="count">Most emails</option><option value="unreadRate">Most unread</option><option value="last">Most recent</option></select></label>
           <label class="f">Sort emails by <select name="emailSort"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="largest">Largest</option><option value="event">Event date</option></select></label>
           <label class="f">Min. emails per group <input type="number" min="0" name="minEmails"></label>
+          <label class="f">Sender's last email <select name="inactive"><option value="">Any time</option><option value="365">Over a year ago</option><option value="730">Over 2 years ago</option></select></label>
+          <label class="f">Sender's emails opened <select name="neverRead"><option value="">Any</option><option value="1">Never opened any</option></select></label>
           <label class="f">Hide unsubscribed <select name="hideUnsubscribed"><option value="">No</option><option value="1">Yes</option></select></label>
           <input type="hidden" name="olderThanDays">
         </div>
@@ -401,6 +422,7 @@ function showTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + name));
   $('actionbar').classList.toggle('on', name === 'cleanup' && selectionSize() > 0);
   $('sortbar').classList.remove('on'); $('tribar').classList.remove('on');
+  if (name === 'home') loadHome();
   if (name === 'triage') loadTri();
   if (name === 'organize') loadOrg();
   if (name === 'insights') loadInsights();
@@ -441,6 +463,36 @@ function renderHealth(h) {
 loadProgress(); setInterval(loadProgress, 5 * 60 * 1000);
 
 /* ---------------- clean up: search ---------------- */
+/* ---------- Home: suggestions ---------- */
+let SUGG = null;
+function loadHome() {
+  if (!SUGG) $('sugg').innerHTML = '<p class="muted">Looking for things to clean up…</p>';
+  call('suggestions').then(renderHome).catch(e => {
+    $('sugg').innerHTML = `<p>${esc(advice(e.message))}</p><button class="btn" onclick="loadHome()">Try again</button>${details(e.message)}`;
+  });
+}
+function renderHome(r) {
+  SUGG = r;
+  $('sugg').innerHTML = r.cards.length ? r.cards.map((c, i) => `<div class="sug">
+      <div class="sug-n">${num(c.count)}<small>email${c.count === 1 ? '' : 's'}</small></div>
+      <div><h3>${esc(c.title)}</h3><p class="muted">${esc(c.text)}</p>` +
+      (c.senders ? `<p>${count(c.senders, 'sender')}: ${c.examples.map(esc).join(', ')}${c.senders > c.examples.length ? ', …' : ''}</p>` : '') + `</div>
+      <div class="sug-a">` + (c.action === 'archive' ? `<button class="btn primary" onclick="sugArchive(${i})">Archive…</button>` : '') +
+      `<button class="btn${c.action === 'archive' ? '' : ' primary'}" onclick="sugOpen(${i})">${c.action === 'triage' ? 'Open Triage' : 'Review'}</button>
+      <button class="btn small" onclick="sugHide(${i})" title="Hide this suggestion for 30 days">Not now</button></div></div>`).join('')
+    : '<p>Nothing to suggest right now. Your inbox looks tidy.</p>';
+  $('suggHidden').innerHTML = r.hidden ? `${count(r.hidden, 'suggestion')} hidden for now. <a href="#" onclick="sugShowAll();return false">Show all</a>` : '';
+}
+function sugOpen(i) {
+  const c = SUGG.cards[i];
+  if (c.action === 'triage') return showTab('triage');
+  openFind(Object.assign({}, c.filter, { age: c.filter.olderThanDays || '' }));
+}
+function sugArchive(i) { confirmAct('archive', { filter: Object.assign({}, SUGG.cards[i].filter), home: true }, {}); }
+function sugHide(i) { call('hideSuggestion', SUGG.cards[i].id).then(renderHome).catch(e => problem('Couldn’t hide this suggestion', [advice(e.message)], e.message)); }
+function sugShowAll() { call('hideSuggestion', null, false).then(renderHome).catch(e => problem('Couldn’t show the suggestions', [advice(e.message)], e.message)); }
+const homeOn = () => $('tab-home').classList.contains('on');
+
 const PRESETS = [
   ['All emails', { location: 'any', direction: 'all', groupBy: 'none' }],
   ['Past events', { event: 'past', emailSort: 'event' }],
@@ -764,13 +816,13 @@ function ask(action) { confirmAct(action, selection(), {}); }
 let PICK = {};
 function resetPicks() {
   PICK = {};
-  document.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  document.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-pressed', 'false'));
   document.querySelectorAll('.pickname').forEach(x => { x.value = ''; x.classList.remove('on'); });
   $('pickGo').disabled = true;
 }
 function togglePick(b) {
   const [k, v] = b.dataset.pick.split(':'), on = b.getAttribute('aria-pressed') !== 'true';
-  if (v) document.querySelectorAll(`.pick[data-pick^="${k}:"]`).forEach(x => x.setAttribute('aria-pressed', 'false'));   // archive or inbox, read or unread
+  if (v) document.querySelectorAll(`[data-pick^="${k}:"]`).forEach(x => x.setAttribute('aria-pressed', 'false'));   // archive or inbox, read or unread
   b.setAttribute('aria-pressed', String(on));
   if (k === 'addLabel' || k === 'removeLabel') {
     const box = $(k === 'addLabel' ? 'pickAdd' : 'pickRemove');
@@ -778,11 +830,11 @@ function togglePick(b) {
     if (on) { loadLabels(); box.focus(); } else box.value = '';
   }
   PICK = {};
-  document.querySelectorAll('.pick[aria-pressed="true"]').forEach(x => { const [a, c] = x.dataset.pick.split(':'); PICK[a] = c || true; });
+  document.querySelectorAll('[data-pick][aria-pressed="true"]').forEach(x => { const [a, c] = x.dataset.pick.split(':'); PICK[a] = c || true; });
   $('pickGo').disabled = !Object.keys(PICK).length;
   $('pickGo').textContent = Object.keys(PICK).length > 1 ? `Preview ${Object.keys(PICK).length} actions` : 'Preview';
 }
-document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.pick'); if (b) togglePick(b); });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-pick]'); if (b) togglePick(b); });
 function previewPicks() {
   const ch = { location: PICK.location || '', read: PICK.read || '', addLabel: PICK.addLabel ? $('pickAdd').value.trim() : '', removeLabel: PICK.removeLabel ? $('pickRemove').value.trim() : '', unsub: !!PICK.unsub && $('unsubBtn').style.display !== 'none' };
   if (PICK.addLabel && !ch.addLabel) return $('pickAdd').focus();
@@ -881,8 +933,9 @@ function doAct(action, sel, opts) {
       return;
     }
     toast(result(r), r.actionId);
+    if (homeOn()) loadHome();
     if (tri) { if (T.res && !T.all) T.res.rows = T.res.rows.filter(m => !sel.ids.includes(m.id)); clearTri(); }
-    else if (S.f === f && S.res) {
+    else if (S.f === f && S.res && !sel.home) {
       const exact = S.f.event !== 'past' || sel.ids || opts.includeKept;       // otherwise only the server knows which ones were left alone
       if (r.count && !r.left && exact) localApply(action, sel, opts);
       clearSel();
@@ -1215,7 +1268,7 @@ function toast(text, undo) {
 function undoAction(id) {
   $('toast').classList.remove('on');
   modal('<p class="muted">Undoing…</p>', { busy: true });
-  call('undo', id).then(r => { closeModal(); toast((r.count || !r.skipped ? `Undone: ${r.description}` : 'Nothing was undone') + (r.skipped ? `. ${count(r.skipped, 'email')} ${r.skipped === 1 ? 'is' : 'are'} private or ${r.trash ? 'no longer in Gmail’s Trash' : 'missing from the index'} and ${r.skipped === 1 ? 'was' : 'were'} left alone.${r.trash ? '' : ` Undo stays available for ${r.skipped === 1 ? 'it' : 'them'} in History.`}` : '') + (r.refetch ? '. They are back in Gmail now; this app lists them again after the next background runs.' : '')); STATS = null; reloadQuietly(); refreshOrg(); refreshTri(); if ($('tab-history').classList.contains('on')) loadHistory(); })
+  call('undo', id).then(r => { closeModal(); toast((r.count || !r.skipped ? `Undone: ${r.description}` : 'Nothing was undone') + (r.skipped ? `. ${count(r.skipped, 'email')} ${r.skipped === 1 ? 'is' : 'are'} private or ${r.trash ? 'no longer in Gmail’s Trash' : 'missing from the index'} and ${r.skipped === 1 ? 'was' : 'were'} left alone.${r.trash ? '' : ` Undo stays available for ${r.skipped === 1 ? 'it' : 'them'} in History.`}` : '') + (r.refetch ? '. They are back in Gmail now; this app lists them again after the next background runs.' : '')); STATS = null; reloadQuietly(); refreshOrg(); refreshTri(); if ($('tab-history').classList.contains('on')) loadHistory(); if (homeOn()) loadHome(); })
     .catch(e => /compared with Gmail first/.test(e.message) ? problem('Couldn’t undo yet', ['Nothing was changed.', advice(e.message)], e.message)
       : /already undone/i.test(e.message) ? problem('Already undone', ['This action was undone before, so nothing was changed now.'])
       : problem('Couldn’t undo everything', ['Some emails may still be changed. It’s safe to press Undo again in the History tab.', advice(e.message)], e.message));
@@ -1353,6 +1406,7 @@ function savePrivate(text) {
 
 /* start on Clean up with the unsubscribe candidates */
 preset(PRESETS.findIndex(p => p[0] === 'Unsubscribe candidates'));
+loadHome();
 </script>
 </body>
 </html>
