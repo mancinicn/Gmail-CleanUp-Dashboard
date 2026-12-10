@@ -1066,7 +1066,7 @@ function suggestions() {
     const { data, contacts } = load_(), ex = getPrivate_();
     const base = { location: 'inbox', direction: 'received', groupBy: 'sender', sort: 'count' };
     const defs = [
-      { id: 'inactive', title: 'Senders who stopped writing', text: 'No email from them in over a year, but their emails are still in your inbox.', action: 'archive', filter: Object.assign({}, base, { inactive: '365' }) },
+      { id: 'inactive', title: 'Senders who stopped writing', text: 'No email from them in over a year, but their emails are still in your inbox. People you have written to are left out.', action: 'archive', filter: Object.assign({}, base, { inactive: '365', relation: 'never' }) },
       { id: 'unopened', title: 'Newsletters you never open', text: 'Newsletters with 5 or more emails, none of them ever opened.', action: 'review', filter: Object.assign({}, base, { newsletter: 'yes', neverRead: '1', minEmails: '5' }) },
       { id: 'events', title: 'Past events', text: 'Invitations, bookings and tickets whose date has passed.', action: 'archive', filter: Object.assign({}, base, { event: 'past' }) },
       { id: 'oldunread', title: 'Old unread', text: 'Unread for over a year and still in your inbox.', action: 'review', filter: Object.assign({}, base, { read: 'unread', olderThanDays: '365' }) },

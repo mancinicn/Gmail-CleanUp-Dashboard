@@ -524,6 +524,7 @@ const n=[...Array(5)].map((_,i)=>add('never@opened.test','letter '+i,{unsub:true
 let sg=suggestions();const C=id=>sg.cards.find(c=>c.id===id);
 const fg=find(Object.assign({},C('inactive').filter)).groups.map(g=>g.key);
 ok('Home: inactive senders found, active ones not',fg.includes('gone@quiet.test')&&!fg.includes('busy@quiet.test'),fg);
+ok('Home: inactive card leaves out people you write to',C('inactive').filter.relation==='never');
 ok('Home: cards count without starred emails',C('inactive')&&C('inactive').examples.length>0,sg.cards.map(c=>[c.id,c.count]));
 const u=find(Object.assign({},C('unopened').filter)).groups.map(g=>g.key);
 ok('Home: never-opened newsletters, not ones you opened',u.includes('never@opened.test')&&!u.includes('some@opened.test'),u);
