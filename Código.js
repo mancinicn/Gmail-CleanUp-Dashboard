@@ -339,14 +339,15 @@ function pace_(n) {
   }
 }
 /** Calls the Gmail API at a safe pace; waits and retries when Gmail says "slow down". */
-function gmail_(fn) {
+/** Calls Gmail with retries. write = true: a 404 is an error, not "deleted meanwhile", so a failed change is never counted as done. */
+function gmail_(fn, write) {
   for (let attempt = 0; ; attempt++) {
     pace_(1);
     try {
       return fn();
     } catch (e) {
       const msg = String(e);
-      if (/not found|404/i.test(msg)) return null;                      // email deleted meanwhile
+      if (!write && /not found|404/i.test(msg)) return null;            // reading an email deleted meanwhile
       if (/quota|rate ?limit|429|too many|backend error|50[03]/i.test(msg) && attempt < 4) {
         Utilities.sleep(Math.min(60000, 5000 * Math.pow(2, attempt)));  // 5s, 10s, 20s, 40s
         WINDOW_START_ = Date.now(); WINDOW_CALLS_ = 0;
@@ -934,8 +935,7 @@ function plan_(action, sel, opts) {
   let addNames = A.add || [], removeNames = A.remove || [];
   let needs = A.needs;
   if (action === 'label' || action === 'unlabel') {
-    const name = String((opts && opts.labelName) || '').trim();
-    if (!name) throw new Error('Choose a label name.');
+    const name = userLabelName_(opts && opts.labelName);
     if (action === 'label') { addNames = [name]; needs = r => !hasLabel_(r, name); }
     else { removeNames = [name]; needs = r => hasLabel_(r, name); }
   }
@@ -1007,7 +1007,7 @@ function execute_(action, title, senders, steps) {
   const planned = steps.reduce((n, s) => n + s.ids.length, 0);
   if (!planned) return { count: 0, skipped: 0 };
   const describe = n => `${title}: ${n} email${n === 1 ? '' : 's'} from ${senders} sender${senders === 1 ? '' : 's'}`;
-  const actionId = 'a' + Utilities.getUuid().slice(0, 7);        // starts with a letter so Sheets keeps it as text
+  const actionId = 'a' + Utilities.getUuid();                     // starts with a letter so Sheets keeps it as text; whole id, so two actions never share one
   const changes = {}, mark = props().getProperty('HISTORY_ID');
   let count = 0, skipped = 0, error = '', firstRow = 0;
   try {
@@ -1536,7 +1536,7 @@ function unsubscribe(senders, opts) {
     // newest indexed email from this sender that carries an unsubscribe header
     let latest = null;
     data.forEach(r => {
-      if (r[COL.fromEmail] === sender && r[COL.hasUnsubscribe] === true && !isPrivateRow_(r, ex)
+      if (r[COL.fromEmail] === sender && r[COL.hasUnsubscribe] === true && !inTrash_(r) && !hasLabel_(r, 'SPAM') && !isPrivateRow_(r, ex)
           && (!latest || r[COL.date] > latest[COL.date])) latest = r;
     });
     let res;
@@ -1578,10 +1578,11 @@ function unsubOne_(messageId) {
   const mailto = entries.find(e => /^mailto:/i.test(e));
 
   // 1) RFC 8058 one-click: a POST to the sender's https endpoint, no page to visit.
-  if (https && /one-click/i.test(h['list-unsubscribe-post'] || '')) {
+  if (https && /^\s*List-Unsubscribe=One-Click\s*$/i.test(h['list-unsubscribe-post'] || '')) {
     const resp = UrlFetchApp.fetch(https, { method: 'post', contentType: 'application/x-www-form-urlencoded',
       payload: 'List-Unsubscribe=One-Click', muteHttpExceptions: true, followRedirects: true });
-    if (resp.getResponseCode() < 400) return { status: 'done', method: 'one-click' };
+    const code = resp.getResponseCode();
+    if (code >= 200 && code < 300) return { status: 'done', method: 'one-click' };   // a redirect that isn't followed, or an error, is not proof
   }
   // 2) Unsubscribe email.
   if (mailto) {
@@ -1605,7 +1606,7 @@ function sendUnsubEmail_(mailto) {
   const clean = s => String(s || '').replace(/[\r\n]+/g, ' ').slice(0, 200);
   const raw = [`To: ${to}`, `Subject: ${clean(params.subject) || 'unsubscribe'}`,
     'Content-Type: text/plain; charset=UTF-8', '', clean(params.body) || 'unsubscribe'].join('\r\n');
-  gmail_(() => Gmail.Users.Messages.send({ raw: Utilities.base64EncodeWebSafe(raw) }, 'me'));
+  gmail_(() => Gmail.Users.Messages.send({ raw: Utilities.base64EncodeWebSafe(raw) }, 'me'), true);
 }
 
 function unsubLog_(res) {
@@ -1636,9 +1637,14 @@ function unsubscribedSet_() {
  */
 function modify_(ids, add, remove, onDone) {
   const refused = [];
+  // One email at a time: one Gmail no longer has is left out (skipped), not counted as changed.
+  const one = (id, fn, ok) => {
+    try { gmail_(fn, true); ok.push(id); }
+    catch (e) { if (/not found|404/i.test(String(e))) refused.push(id); else throw e; }
+  };
   const change = (chunk, ok) => {
     try {
-      gmail_(() => Gmail.Users.Messages.batchModify({ ids: chunk, addLabelIds: add, removeLabelIds: remove }, 'me'));
+      gmail_(() => Gmail.Users.Messages.batchModify({ ids: chunk, addLabelIds: add, removeLabelIds: remove }, 'me'), true);
       ok.push(...chunk);
     } catch (e) {
       // One invalid id makes Gmail refuse the whole batch: halve it until only the bad ids are left out.
@@ -1649,8 +1655,8 @@ function modify_(ids, add, remove, onDone) {
         change(chunk.slice(half), ok);
       }
       // Some accounts refuse TRASH via batchModify: fall back to the dedicated calls.
-      else if (add.includes('TRASH') && add.length === 1 && !remove.length) chunk.forEach(id => { gmail_(() => Gmail.Users.Messages.trash('me', id)); ok.push(id); });
-      else if (remove.includes('TRASH') && remove.length === 1 && !add.length) chunk.forEach(id => { gmail_(() => Gmail.Users.Messages.untrash('me', id)); ok.push(id); });
+      else if (add.includes('TRASH') && add.length === 1 && !remove.length) chunk.forEach(id => one(id, () => Gmail.Users.Messages.trash('me', id), ok));
+      else if (remove.includes('TRASH') && remove.length === 1 && !add.length) chunk.forEach(id => one(id, () => Gmail.Users.Messages.untrash('me', id), ok));
       else throw e;
     }
   };
@@ -1663,11 +1669,20 @@ function modify_(ids, add, remove, onDone) {
   return refused;
 }
 
+/** A label name you may add or remove. Gmail's own labels would archive, trash or mark emails without their own checks. */
+const SYSTEM_LABELS = ['INBOX', 'UNREAD', 'TRASH', 'STARRED', 'IMPORTANT', 'SPAM', 'SENT', 'DRAFT', 'CHAT', 'SNOOZED', 'SCHEDULED', 'OUTBOX'];
+function userLabelName_(name) {
+  name = String(name || '').trim();
+  if (!name) throw new Error('Choose a label name.');
+  if (SYSTEM_LABELS.includes(name.toUpperCase()) || /^CATEGORY_/i.test(name)) throw new Error(`“${name}” is one of Gmail’s own labels. Use Archive, Mark read, Trash or Gmail itself for that.`);
+  return name;
+}
+
 /** Label name → id. System labels (INBOX, UNREAD, TRASH…) use their name as id. */
 function labelId_(name, createIfMissing) {
   if (/^[A-Z_]+$/.test(name) && ['INBOX', 'UNREAD', 'TRASH', 'STARRED', 'IMPORTANT', 'SPAM'].includes(name)) return name;
   const labels = gmail_(() => Gmail.Users.Labels.list('me')).labels || [];
-  const hit = labels.find(l => l.name.toLowerCase() === name.toLowerCase());
+  const hit = labels.find(l => l.type !== 'system' && l.name.toLowerCase() === name.toLowerCase());
   if (hit) return hit.id;
   if (!createIfMissing) return null;
   const created = gmail_(() => Gmail.Users.Labels.create({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me'));

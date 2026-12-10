@@ -475,6 +475,29 @@ run();ok('the first run leaves private mail out',lists>0&&qs.some(q=>q.includes(
 trig=[];ok('later saves do not start again',!savePrivate('bank.de').started&&!trig.length);
 clear(PROPS);clear(SHEETS);Object.assign(PROPS,P0);Object.assign(SHEETS,S0);Gmail.Users.Messages.list=l0;Gmail.Users.getProfile=gp;SpreadsheetApp.create=c0;trig=[];
 setup();ok('an existing installation does not wait',!getProgress().waiting&&trig.length===1);}
+// ---- safety fixes (December 2026)
+{const x=add('labels@safe.com','a'),S={filter:{groupBy:'none',location:'inbox'},ids:[x]};let bad=0;
+for(const n of ['trash','Inbox',' SPAM ','unread','Starred','important','sent','CATEGORY_PROMOTIONS','category_social'])for(const a of ['label','unlabel'])try{preview(a,S,{labelName:n});}catch(e){if(/Gmail’s own labels/.test(e.message))bad++;}
+ok('Gmail’s own labels can’t be added or removed as labels',bad===18&&inb(x)&&!BOX[x].labelIds.includes('TRASH'),bad);
+ok('ordinary labels still work',preview('label',S,{labelName:'Receipts'}).count===1);
+const z=act('label',S,{labelName:'Receipts'});ok('…and are added',z.count===1&&has(x,'Receipts'),z);undo(z.actionId);
+ok('action ids are whole UUIDs',/^a[0-9a-f-]{36}$/.test(z.actionId),z.actionId);}
+{const a=add('gone@safe.com','a'),b=add('gone@safe.com','b'),bm=M.batchModify,tr=M.trash,S={filter:{groupBy:'none',location:'inbox'},ids:[a,b]};
+M.batchModify=x=>{if(x.addLabelIds.includes('TRASH'))throw new Error('no TRASH');return bm(x);};M.trash=(u,id)=>{if(id===a)throw new Error('Requested entity was not found. (404)');return tr(u,id);};
+const z=act('trash',S,{});M.batchModify=bm;M.trash=tr;
+ok('trash: an email Gmail no longer has is skipped, not counted',z.count===1&&z.skipped===1&&BOX[b].labelIds.includes('TRASH')&&!BOX[a].labelIds.includes('TRASH'),z);undo(z.actionId);
+M.batchModify=()=>{throw new Error('Not Found (404)');};const y=act('archive',S,{});M.batchModify=bm;
+ok('a failed change is reported, not counted as done',y.count===0&&/404/.test(y.error)&&inb(a)&&inb(b),y);}
+{const g0=M.get,f0=UrlFetchApp.fetch;let code=200,post='List-Unsubscribe=One-Click',posts=0;
+M.get=(u,id,o)=>Object.assign({},BOX[id],{payload:{headers:[{name:'List-Unsubscribe',value:'<https://unsub.test/x>'},{name:'List-Unsubscribe-Post',value:post}]}});
+UrlFetchApp.fetch=()=>{posts++;return {getResponseCode:()=>code};};const id=add('one@click.test','news',{unsub:true});
+const r1=unsubOne_(id);code=302;const r2=unsubOne_(id);code=500;const r3=unsubOne_(id);code=200;post='one-click please';const n=posts;const r4=unsubOne_(id);
+M.get=g0;UrlFetchApp.fetch=f0;
+ok('one-click: done only on a 2xx answer',r1.status==='done'&&r1.method==='one-click'&&r2.status==='link'&&r3.status==='link',[r1,r2,r3]);
+ok('one-click: only with the exact standard header',r4.status==='link'&&posts===n,[r4,posts,n]);}
+{const t=add('binned@unsub.test','news',{unsub:true});change(t,['TRASH'],['INBOX']);const s=add('junk@unsub.test','news',{unsub:true});change(s,['SPAM'],['INBOX']);syncChanges_();
+const u=unsubscribe(['binned@unsub.test','junk@unsub.test'],{});
+ok('no unsubscribing based on emails in Trash or Spam',u.results.every(r=>r.status==='failed'&&/No unsubscribe information/.test(r.note)),u.results);}
 ok('runtime is recorded',Object.keys(JSON.parse(PROPS.RUNTIME_LOG)).length>0);
 `;
 // Apps Script takes // inside backticks for a comment when it serves the page, which stops the whole page
