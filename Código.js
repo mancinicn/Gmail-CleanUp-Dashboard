@@ -635,7 +635,7 @@ function cleanup_(data) {
     const add = JSON.parse(r[6]), remove = JSON.parse(r[7]), ids = JSON.parse(r[8]), kb = sizesOf_(r[10], ids);
     if (r[1] instanceof Date && (!since || r[1] < since)) since = r[1];
     if (add.includes('TRASH')) ids.forEach((id, i) => trashed.set(id, typeof kb[i] === 'number' ? kb[i] : sizes.get(id)));
-    else if (add.length) ids.forEach(id => labelled.add(id));
+    else if (add.some(name => !['INBOX', 'UNREAD'].includes(name))) ids.forEach(id => labelled.add(id));   // moving back or marking unread isn't labelling
     if (remove.includes('INBOX')) ids.forEach(id => archived.add(id));
   });
   const known = [...trashed.values()].filter(v => v !== undefined), un = ss_().getSheetByName('unsubscribed'), m = un ? un.getLastRow() - 1 : 0;
@@ -888,6 +888,8 @@ function groupListed_(f, n, unsubscribed) {
 const ACTIONS = {
   archive:  { title: 'Archive',   remove: ['INBOX'],  needs: r => hasLabel_(r, 'INBOX') },
   markRead: { title: 'Mark read', remove: ['UNREAD'], needs: r => r[COL.unread] === true },
+  markUnread: { title: 'Mark unread', add: ['UNREAD'], needs: r => r[COL.unread] !== true },
+  inbox:    { title: 'Move to inbox', add: ['INBOX'], needs: r => !hasLabel_(r, 'INBOX') && !inTrash_(r) && !hasLabel_(r, 'SPAM') },
   trash:    { title: 'Trash',     add: ['TRASH'],     needs: r => !inTrash_(r) },
   label:    { title: 'Add label' },
   unlabel:  { title: 'Remove label' },
@@ -899,10 +901,10 @@ const ACTIONS = {
  * opts = { labelName?, includeStarred?, includeKept? }  Starred emails are skipped unless includeStarred is true.
  * Past events picked by sender or all at once: what Triage would keep (an open invoice, for example) is skipped unless includeKept is true.
  */
-function plan_(action, sel, opts) {
-  const A = ACTIONS[action];
+function plan_(action, sel, opts, context) {
+  const A = Object.prototype.hasOwnProperty.call(ACTIONS, action) && ACTIONS[action];
   if (!A) throw new Error('Unknown action: ' + action);
-  const { data, contacts } = load_();
+  const { data, contacts } = context || load_();   // context: the index, already loaded for several plans
   const f = Object.assign({}, sel.filter || {});
   // From Triage: only its candidates, only archiving. Each email is judged again now, also when it was ticked by hand.
   let judge = null;
@@ -930,7 +932,7 @@ function plan_(action, sel, opts) {
     if (rules.errors.length) throw new Error('Triage rules can’t be read, so important emails can’t be recognised: ' + rules.errors[0]);
     guard = triager_(data, contacts, rules);
   }
-  const keepStarred = action !== 'markRead' && !(opts && opts.includeStarred === true);
+  const keepStarred = !['markRead', 'markUnread', 'inbox'].includes(action) && !(opts && opts.includeStarred === true);   // these never hide or file an email
 
   let addNames = A.add || [], removeNames = A.remove || [];
   let needs = A.needs;
@@ -960,6 +962,74 @@ function plan_(action, sel, opts) {
     if (res.sample.length < 5) res.sample.push({ date: fmt_(r[COL.date]), from: String(r[COL.fromName] || r[COL.fromEmail]), subject: String(r[COL.subject]) });
   });
   return res;
+}
+
+/**
+ * Several changes in one step. choices = { location: ''|'archive'|'inbox', read: ''|'read'|'unread', addLabel, removeLabel }.
+ * Each change is planned on its own with all its protections; an email gets exactly the changes it qualifies for.
+ */
+function comboParts_(choices) {
+  const c = choices || {}, parts = [];
+  const pick = (v, map, what) => { if (!v) return; if (!Object.prototype.hasOwnProperty.call(map, v)) throw new Error('Unknown ' + what + ': ' + v); parts.push([map[v], {}]); };
+  pick(c.location, { archive: 'archive', inbox: 'inbox' }, 'place');
+  pick(c.read, { read: 'markRead', unread: 'markUnread' }, 'read status');
+  const add = c.addLabel ? userLabelName_(c.addLabel) : '', remove = c.removeLabel ? userLabelName_(c.removeLabel) : '';
+  if (add && remove && add.toLowerCase() === remove.toLowerCase()) throw new Error('Adding and removing the same label cancels out. Choose one.');
+  if (add) parts.push(['label', { labelName: add }]);
+  if (remove) parts.push(['unlabel', { labelName: remove }]);
+  if (!parts.length) throw new Error('Choose at least one change.');
+  return parts;
+}
+function comboPlan_(sel, choices, opts) {
+  const context = load_();
+  const parts = comboParts_(choices).map(([action, o]) => {
+    const p = plan_(action, sel, Object.assign({}, opts, o), context);
+    return { action, p, title: p.title + (o.labelName ? ` "${o.labelName}"` : '') };
+  });
+  parts.data = context.data;
+  return parts;
+}
+/** One step per combination of changes, so each email gets exactly its own. */
+function comboSteps_(parts) {
+  const per = new Map();
+  parts.forEach(({ p }) => p.ids.forEach(id => {
+    const d = per.get(id) || { addNames: [], removeNames: [] };
+    d.addNames.push(...p.addNames); d.removeNames.push(...p.removeNames);
+    per.set(id, d);
+  }));
+  const steps = new Map();
+  per.forEach((d, id) => {
+    const k = JSON.stringify([d.addNames, d.removeNames]);
+    if (!steps.has(k)) steps.set(k, { ids: [], addNames: d.addNames, removeNames: d.removeNames });
+    steps.get(k).ids.push(id);
+  });
+  return [...steps.values()];
+}
+/** Web app: what several changes at once would do, without doing them. */
+function previewCombo(sel, choices, opts) {
+  const parts = comboPlan_(sel, choices, opts), steps = comboSteps_(parts), senders = new Set(), first = parts.find(x => x.p.sample.length) || parts[0];
+  parts.forEach(x => x.p.senders.forEach(s => senders.add(s)));
+  return {
+    count: steps.reduce((n, s) => n + s.ids.length, 0), senders: senders.size, sample: first.p.sample,
+    parts: parts.map(x => ({ action: x.action, title: x.title, count: x.p.ids.length, already: x.p.already, protected: x.p.protected, kept: x.p.kept })),
+    protected: Math.max(...parts.map(x => x.p.protected)), kept: Math.max(...parts.map(x => x.p.kept)),
+    keptSample: (parts.find(x => x.p.kept) || first).p.keptSample,
+    shown: Object.fromEntries(parts.map(x => [x.action, x.p.ids.join()])),
+  };
+}
+/** Web app: applies several changes as one action with one Undo. Only what the preview showed (opts.shown). */
+function actCombo(sel, choices, opts) {
+  if (!opts || !opts.shown || typeof opts.shown !== 'object') throw new Error('Preview the changes first.');
+  const stale = refresh_();
+  if (stale) return stale;
+  const parts = comboPlan_(sel, choices, opts), ids = new Set();
+  let left = 0;
+  parts.forEach(x => {
+    left += onlyShown_([x.p], { shown: typeof opts.shown[x.action] === 'string' ? opts.shown[x.action] : '' });
+    x.p.ids.forEach(id => ids.add(id));
+  });
+  const senders = new Set(parts.data.filter(r => ids.has(String(r[COL.id]))).map(r => r[COL.fromEmail]));
+  return Object.assign(execute_('combined', parts.map(x => x.title).join(' + '), senders.size, comboSteps_(parts)), { left });
 }
 
 /** Web app: what an action would do, without doing it. */

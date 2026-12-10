@@ -118,8 +118,9 @@
   .selinfo { display: flex; align-items: center; gap: 4px; }
   .acts { display: flex; gap: 8px; align-items: center; }
   .acts .apart { margin-left: 20px; }
-  .labelbox { display: none; gap: 6px; align-items: center; }
-  .labelbox.on { display: flex; }
+  .combo { display: grid; grid-template-columns: max-content 1fr; gap: 10px 12px; align-items: center; }
+  .combo select, .combo input { width: 100%; }
+  .combo .muted { grid-column: 2; margin-top: -6px; font-size: 12px; }
   .only-sm { display: none; }
 
   /* organize */
@@ -181,7 +182,6 @@
     .acts { width: 100%; gap: 4px; flex-wrap: wrap; }
     .acts > .btn { flex: 1 1 auto; font-size: 12.5px; padding: 4px 2px; }
     .acts .apart { margin-left: 10px; }
-    .labelbox.on { order: 9; width: 100%; } .labelbox input { flex: 1; width: auto !important; }
     .why { white-space: normal; } #triList .line2.only-sm { display: block; } #triList .line1 { white-space: normal; }
     .toast { bottom: 128px; }
     /* each sender: name on the first line, label and Skip on the second */
@@ -339,11 +339,7 @@
     <span class="acts">
     <button class="btn" onclick="ask('archive')">Archive</button>
     <button class="btn" onclick="ask('markRead')">Mark read</button>
-    <button class="btn" onclick="toggleLabelBox()" id="labelBtn" aria-expanded="false">Label<span class="not-sm"> ▾</span></button>
-    <span class="labelbox" id="labelbox">
-      <input id="labelName" list="labelList" aria-label="Label name" placeholder="Label name" style="width:150px"><datalist id="labelList"></datalist>
-      <button class="btn small" onclick="ask('label')">Add</button><button class="btn small" onclick="ask('unlabel')">Remove</button>
-    </span>
+    <button class="btn" onclick="askCombo()" title="Several changes at once: place, read status, labels">Actions…</button><datalist id="labelList"></datalist>
     <button class="btn" id="unsubBtn" onclick="askUnsub()">Unsubscribe</button>
     <button class="btn danger apart" onclick="ask('trash')">Trash</button>
     </span>
@@ -697,11 +693,8 @@ function gmailQuery(f, extra) {
 }
 
 /* ---------------- actions ---------------- */
-function toggleLabelBox() {
-  const box = $('labelbox'); box.classList.toggle('on');
-  $('labelBtn').setAttribute('aria-expanded', box.classList.contains('on'));
-  if (box.classList.contains('on')) $('labelName').focus();
-  if (box.classList.contains('on') && !$('labelList').dataset.loaded)
+function loadLabels() {
+  if (!$('labelList').dataset.loaded)
     call('getLabels').then(ls => { $('labelList').innerHTML = ls.map(l => `<option value="${esc(l)}">`).join(''); $('labelList').dataset.loaded = 1; }).catch(() => {});
 }
 let modalBusy = false, focusBack = null;
@@ -751,13 +744,60 @@ function problem(title, lines, msg, undoId) {
 
 const VERB = { archive: 'Archive', markRead: 'Mark as read', trash: 'Move to Trash', label: 'Add label', unlabel: 'Remove label' };
 /** Asks for confirmation. The selection is fixed here, so what you confirm is what was previewed. */
-function ask(action) {
-  const opts = {};
-  if (action === 'label' || action === 'unlabel') {
-    opts.labelName = $('labelName').value.trim();
-    if (!opts.labelName) { $('labelName').focus(); return; }
-  }
-  confirmAct(action, selection(), opts);
+function ask(action) { confirmAct(action, selection(), {}); }
+
+/** Actions…: several changes in one step, one preview, one confirmation, one Undo. */
+function askCombo(c, note) {
+  c = c || {};
+  const sel = c.sel || selection(), pick = (id, cur, list) => `<select id="${id}">` + list.map(([v, t]) => `<option value="${v}"${(cur || '') === v ? ' selected' : ''}>${t}</option>`).join('') + '</select>';
+  loadLabels();
+  modal(`<h3>Several changes at once</h3>
+    <div class="combo">
+      <label for="cLoc">Place</label>${pick('cLoc', c.location, [['', 'Leave as is'], ['archive', 'Archive'], ['inbox', 'Move to inbox']])}
+      <label for="cRead">Read status</label>${pick('cRead', c.read, [['', 'Leave as is'], ['read', 'Mark read'], ['unread', 'Mark unread']])}
+      <label for="cAdd">Add label</label><input id="cAdd" list="labelList" placeholder="None" value="${esc(c.addLabel || '')}">
+      <label for="cRem">Remove label</label><input id="cRem" list="labelList" placeholder="None" value="${esc(c.removeLabel || '')}">
+    </div>` + (note ? `<p class="bad">${esc(note)}</p>` : '') +
+    `<p class="muted">You see what would change before anything happens. Starred and Private emails are protected as usual.</p>
+    <div class="foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="cNext">Preview</button></div>`);
+  $('cNext').onclick = () => {
+    const ch = { location: $('cLoc').value, read: $('cRead').value, addLabel: $('cAdd').value.trim(), removeLabel: $('cRem').value.trim() };
+    if (!ch.location && !ch.read && !ch.addLabel && !ch.removeLabel) return askCombo(Object.assign({ sel }, ch), 'Choose at least one change.');
+    confirmCombo(sel, ch, {});
+  };
+}
+function confirmCombo(sel, ch, opts) {
+  const seq = ++askSeq, back = msg => askCombo(Object.assign({ sel }, ch), msg);
+  modal('<p class="muted">Checking what this would change…</p>');
+  call('previewCombo', sel, ch, opts).then(p => {
+    if (seq !== askSeq || !$('modal').classList.contains('on')) return;
+    const line = x => `<li>${esc(x.title)}: <b>${num(x.count)}</b>` + (x.already ? ` <span class="muted">(${num(x.already)} already done)</span>` : '') + (x.protected ? ` <span class="muted">(${num(x.protected)} starred skipped)</span>` : '') + '</li>';
+    modal(`<h3>Change ${count(p.count, 'email')}?</h3>
+      <p>From ${count(p.senders, 'sender')}. Each email gets only the changes it needs:</p><ul>${p.parts.map(line).join('')}</ul>` +
+      (p.kept ? `<p><b>${num(p.kept)}</b> that may still matter ${p.kept === 1 ? 'is' : 'are'} left where ${p.kept === 1 ? 'it is' : 'they are'}.</p>` : '') +
+      '<p>This is one action in History, with one Undo that puts every email back as it was.</p>' +
+      (p.sample.length ? `<p class="muted" style="margin-bottom:2px">For example:</p><ul>${p.sample.map(s => `<li><span class="muted">${esc(s.date)}</span> · ${esc(s.from)} — ${esc(s.subject || '(no subject)')}</li>`).join('')}</ul>` : '') +
+      (p.protected || opts.includeStarred ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="incStar" ${opts.includeStarred ? 'checked' : ''}> Include starred emails</label>` : '') +
+      `<div class="foot"><button class="btn" id="cBack">Back</button><button class="btn" onclick="closeModal()">Cancel</button>` +
+      (p.count ? '<button class="btn primary" id="go">Apply</button>' : '') + '</div>');
+    $('cBack').onclick = () => back();
+    if (p.count) $('go').onclick = () => doCombo(sel, ch, Object.assign({}, opts, { shown: p.shown }));
+    if ($('incStar')) $('incStar').onchange = e => confirmCombo(sel, ch, Object.assign({}, opts, { includeStarred: e.target.checked }));
+  }).catch(e => { if (seq === askSeq) back(String(e.message || e).replace(/^Error: /, '')); });
+}
+function doCombo(sel, ch, opts) {
+  askSeq++;
+  modal('<p class="muted">Working… large selections can take a minute.</p>', { busy: true });
+  call('actCombo', sel, ch, opts).then(r => {
+    closeModal(); STATS = null;
+    if (r.skipped || r.error) { partly('combined', r); if (r.count) clearSel(); }
+    else { toast(result(r), r.actionId); clearSel(); }
+    if (r.count) $('labelList').dataset.loaded = '';
+    reloadQuietly(); refreshTri();
+  }).catch(e => {
+    problem('Couldn’t confirm the result', ['The connection to the app broke off, so some emails may already be changed.', 'Check the History tab before trying again; anything listed there can be undone.'], e.message);
+    reloadQuietly(); refreshTri();
+  });
 }
 let askSeq = 0;
 function confirmAct(action, sel, opts) {
@@ -784,7 +824,7 @@ function confirmAct(action, sel, opts) {
     if ($('incStar')) $('incStar').onchange = e => confirmAct(action, sel, Object.assign({}, opts, { includeStarred: e.target.checked }));
   }).catch(e => { if (seq === askSeq) problem(`Couldn’t ${DO[action]}`, ['Nothing was changed.', advice(e.message)], e.message); });
 }
-const DO = { archive: 'archive', markRead: 'mark as read', trash: 'move to Trash', label: 'add the label', unlabel: 'remove the label', sort: 'sort the emails' };
+const DO = { combined: 'make these changes', archive: 'archive', markRead: 'mark as read', trash: 'move to Trash', label: 'add the label', unlabel: 'remove the label', sort: 'sort the emails' };
 /** Emails from the preview that no longer qualified when you confirmed. */
 const leftOut = r => r.left ? `${count(r.left, 'email')} changed since the preview and ${r.left === 1 ? 'was' : 'were'} left alone.` : '';
 const result = r => [r.count ? r.description + (r.left ? '.' : '') : 'Nothing was changed.', leftOut(r)].filter(Boolean).join(' ');

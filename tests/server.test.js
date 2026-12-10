@@ -498,6 +498,25 @@ ok('one-click: only with the exact standard header',r4.status==='link'&&posts===
 {const t=add('binned@unsub.test','news',{unsub:true});change(t,['TRASH'],['INBOX']);const s=add('junk@unsub.test','news',{unsub:true});change(s,['SPAM'],['INBOX']);syncChanges_();
 const u=unsubscribe(['binned@unsub.test','junk@unsub.test'],{});
 ok('no unsubscribing based on emails in Trash or Spam',u.results.every(r=>r.status==='failed'&&/No unsubscribe information/.test(r.note)),u.results);}
+// ---- Actions…: several changes in one step
+{const U=id=>BOX[id].labelIds.includes('UNREAD'),a=add('combo@mix.test','unread'),b=add('combo@mix.test','read',{read:true}),c=add('combo@mix.test','starred',{star:true}),d=add('combo@mix.test','archived',{arch:true});
+const sel={filter:{groupBy:'sender',location:'any'},keys:['combo@mix.test']},ch={location:'archive',read:'read'};
+const p=previewCombo(sel,ch,{});const P=n=>p.parts.find(x=>x.action===n);
+ok('combo preview: each change counted on its own, starred kept in place',P('archive').count===2&&P('archive').protected===1&&P('markRead').count===3&&p.count===4,p);
+const late=add('combo@mix.test','arrived after the preview');
+const z=actCombo(sel,ch,{shown:p.shown});
+ok('combo: archive + read in one action',z.count===4&&!!z.actionId&&!inb(a)&&!inb(b)&&inb(c)&&!U(a)&&!U(c)&&!U(d)&&/Archive [+] Mark read/.test(z.description),z);
+ok('combo: mail that arrived after the preview is left alone',inb(late)&&U(late));
+ok('combo: one History entry',getHistory().actions.filter(x=>x.actionId===z.actionId).length===1);
+undo(z.actionId);
+ok('combo: Undo puts every email back as it was',inb(a)&&inb(b)&&inb(c)&&!inb(d)&&U(a)&&!U(b)&&U(c)&&U(d)&&BOX[c].labelIds.includes('STARRED'));
+const e=add('back@mix.test','old',{arch:true,read:true}),f=add('back@mix.test','in inbox',{read:true}),s2={filter:{groupBy:'sender',location:'any'},keys:['back@mix.test']},c2={location:'inbox',read:'unread',addLabel:'Follow up'};
+const q=previewCombo(s2,c2,{}),y=actCombo(s2,c2,{shown:q.shown});
+ok('combo: back to inbox + unread + label',y.count===2&&inb(e)&&U(e)&&U(f)&&has(e,'Follow up')&&has(f,'Follow up'),[q,y]);
+undo(y.actionId);ok('…and undone exactly',!inb(e)&&!U(e)&&inb(f)&&!U(f)&&!has(e,'Follow up'));
+const no=[[{}],[{addLabel:'X',removeLabel:'x'}],[{location:'trash'}],[{read:'maybe'}],[{addLabel:'Inbox'}],[{removeLabel:'TRASH'}]].filter(([c])=>{try{previewCombo(sel,c,{});return false;}catch(err){return true;}}).length;
+let m='';try{actCombo(sel,ch,{});}catch(err){m=err.message;}
+ok('combo: empty, contradictory or Gmail-own choices are refused; no apply without a preview',no===6&&/Preview/.test(m),[no,m]);}
 ok('runtime is recorded',Object.keys(JSON.parse(PROPS.RUNTIME_LOG)).length>0);
 `;
 // Apps Script takes // inside backticks for a comment when it serves the page, which stops the whole page
