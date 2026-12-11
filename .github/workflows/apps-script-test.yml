@@ -1,0 +1,85 @@
+name: Apps Script push to test link
+
+on:
+  push:
+    branches:
+      - 'review/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: node tests/server.test.js
+      - name: Validate pinned clasp CLI
+        run: |
+          npm install --global --ignore-scripts @google/clasp@3.4.1
+          clasp --version
+          clasp push --help > /dev/null
+      - name: Check browser script syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          scripts = re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', Path('Dashboard.html').read_text(), re.S)
+          Path('/tmp/dashboard-check.js').write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/dashboard-check.js
+
+  push-dev:
+    # Manual only. Pushes the code to the Apps Script project (the /dev test link).
+    # It never creates or updates a published deployment.
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/review/')) && vars.CLASP_DEPLOY_ENABLED == 'true' && vars.CLASP_DEPLOY_REPOSITORY == github.repository
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: apps-script-test
+    concurrency:
+      group: apps-script-test
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install pinned clasp
+        run: npm install --global --ignore-scripts @google/clasp@3.4.1
+      - name: Push code to the Apps Script project (no deployment)
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -e .clasp.json || -e .clasprc.json || -e "$HOME/.clasprc.json" ]]; then
+            echo 'Unexpected existing clasp configuration; refusing to push.' >&2
+            exit 1
+          fi
+          trap 'rm -f "$HOME/.clasprc.json" .clasp.json' EXIT
+          node - <<'JS'
+          const fs = require('fs');
+          const {CLASPRC_JSON, SCRIPT_ID} = process.env;
+          if (!CLASPRC_JSON || !SCRIPT_ID)
+            throw new Error('Configure the CLASPRC_JSON and SCRIPT_ID environment secrets first.');
+          const rc = JSON.parse(CLASPRC_JSON);
+          if (!rc.tokens || !rc.tokens.default || Object.keys(rc.tokens).length !== 1)
+            throw new Error('CLASPRC_JSON must hold exactly one login, named default.');
+          if (!/^[A-Za-z0-9_-]{20,}$/.test(SCRIPT_ID)) throw new Error('Invalid script ID.');
+          fs.writeFileSync(process.env.HOME + '/.clasprc.json', CLASPRC_JSON, {mode: 0o600});
+          fs.writeFileSync('.clasp.json', JSON.stringify({scriptId: SCRIPT_ID, rootDir: '.'}), {mode: 0o600});
+          JS
+          clasp push --force
+          echo "Pushed ${GITHUB_SHA:0:7} from ${GITHUB_REF_NAME}. Open the /dev link to test it."

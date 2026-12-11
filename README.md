@@ -51,3 +51,8 @@ The first runs the server code against a fake mailbox. The second builds the pag
 - Script time zone: `appsscript.json` sets Europe/Berlin. Change it to yours.
 - Gmail allows about 6,000 quota units per minute per user. Indexing is tuned to stay within that.
 - Personal project, provided as is.
+
+
+## Your data stays in your installation
+
+The public repository contains reusable source code, generic defaults and synthetic examples only. Each user configures their own Google account, private sheet and rules; no personal mailbox data or policies are bundled. See [personalization workflow](docs/personalization.md) and [secure personal deployment](docs/test-deployment.md). Optional cloud deployment requires a separate owned repository/fork, explicit opt-in and that user's own credentials.
