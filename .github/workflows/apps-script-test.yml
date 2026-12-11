@@ -73,7 +73,9 @@ jobs:
           const {CLASPRC_JSON, TEST_SCRIPT_ID, TEST_DEPLOYMENT_ID} = process.env;
           if (!CLASPRC_JSON || !TEST_SCRIPT_ID || !TEST_DEPLOYMENT_ID)
             throw new Error('Configure all three apps-script-test environment secrets first.');
-          JSON.parse(CLASPRC_JSON);
+          const rc = JSON.parse(CLASPRC_JSON);
+          if (!rc.tokens || Object.keys(rc.tokens).length !== 1 || !rc.tokens.default)
+            throw new Error('CLASPRC_JSON must hold exactly one login, named default (the test account).');
           for (const id of [TEST_SCRIPT_ID, TEST_DEPLOYMENT_ID])
             if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new Error('Invalid test project or deployment ID.');
           fs.writeFileSync(process.env.HOME + '/.clasprc.json', CLASPRC_JSON, {mode: 0o600});
