@@ -21,6 +21,11 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/server.test.js
+      - name: Validate pinned clasp CLI
+        run: |
+          npm install --global --ignore-scripts @google/clasp@3.5.0
+          clasp --version
+          clasp update-deployment --help
       - name: Check browser script syntax
         run: |
           python3 - <<'PY'
@@ -32,7 +37,7 @@ jobs:
           node --check /tmp/dashboard-check.js
 
   deploy-test:
-    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/review/')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/review/clasp-deployment'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
