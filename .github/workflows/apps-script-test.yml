@@ -37,7 +37,7 @@ jobs:
           node --check /tmp/dashboard-check.js
 
   deploy-test:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/review/clasp-deployment'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/review/clasp-deployment' && vars.CLASP_DEPLOY_ENABLED == 'true' && vars.CLASP_DEPLOY_REPOSITORY == github.repository
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -63,6 +63,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          if [[ -e .clasp.json || -e .clasprc.json || -e "$HOME/.clasprc.json" ]]; then
+            echo 'Unexpected existing clasp configuration; refusing to deploy.' >&2
+            exit 1
+          fi
           trap 'rm -f "$HOME/.clasprc.json" .clasp.json' EXIT
           node - <<'JS'
           const fs = require('fs');
