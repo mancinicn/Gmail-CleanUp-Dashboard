@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install pinned clasp
-        run: npm install --global --ignore-scripts @google/clasp@3.4.0
+        run: npm install --global --ignore-scripts @google/clasp@3.5.0
       - name: Push and redeploy isolated test project
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
