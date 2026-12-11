@@ -1,4 +1,4 @@
-name: Apps Script push to test link
+name: Apps Script test deployment
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
         run: |
           npm install --global --ignore-scripts @google/clasp@3.4.1
           clasp --version
-          clasp push --help > /dev/null
+          clasp update-deployment --help
       - name: Check browser script syntax
         run: |
           python3 - <<'PY'
@@ -36,10 +36,8 @@ jobs:
           PY
           node --check /tmp/dashboard-check.js
 
-  push-dev:
-    # Manual only. Pushes the code to the Apps Script project (the /dev test link).
-    # It never creates or updates a published deployment.
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/review/')) && vars.CLASP_DEPLOY_ENABLED == 'true' && vars.CLASP_DEPLOY_REPOSITORY == github.repository
+  deploy-test:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/review/clasp-deployment' && vars.CLASP_DEPLOY_ENABLED == 'true' && vars.CLASP_DEPLOY_REPOSITORY == github.repository
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -56,30 +54,32 @@ jobs:
           node-version: '22'
       - name: Install pinned clasp
         run: npm install --global --ignore-scripts @google/clasp@3.4.1
-      - name: Push code to the Apps Script project (no deployment)
+      - name: Push and redeploy isolated test project
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
-          SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+          TEST_SCRIPT_ID: ${{ secrets.TEST_SCRIPT_ID }}
+          TEST_DEPLOYMENT_ID: ${{ secrets.TEST_DEPLOYMENT_ID }}
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           if [[ -e .clasp.json || -e .clasprc.json || -e "$HOME/.clasprc.json" ]]; then
-            echo 'Unexpected existing clasp configuration; refusing to push.' >&2
+            echo 'Unexpected existing clasp configuration; refusing to deploy.' >&2
             exit 1
           fi
           trap 'rm -f "$HOME/.clasprc.json" .clasp.json' EXIT
           node - <<'JS'
           const fs = require('fs');
-          const {CLASPRC_JSON, SCRIPT_ID} = process.env;
-          if (!CLASPRC_JSON || !SCRIPT_ID)
-            throw new Error('Configure the CLASPRC_JSON and SCRIPT_ID environment secrets first.');
+          const {CLASPRC_JSON, TEST_SCRIPT_ID, TEST_DEPLOYMENT_ID} = process.env;
+          if (!CLASPRC_JSON || !TEST_SCRIPT_ID || !TEST_DEPLOYMENT_ID)
+            throw new Error('Configure all three apps-script-test environment secrets first.');
           const rc = JSON.parse(CLASPRC_JSON);
-          if (!rc.tokens || !rc.tokens.default || Object.keys(rc.tokens).length !== 1)
-            throw new Error('CLASPRC_JSON must hold exactly one login, named default.');
-          if (!/^[A-Za-z0-9_-]{20,}$/.test(SCRIPT_ID)) throw new Error('Invalid script ID.');
+          if (!rc.tokens || Object.keys(rc.tokens).length !== 1 || !rc.tokens.default)
+            throw new Error('CLASPRC_JSON must hold exactly one login, named default (the test account).');
+          for (const id of [TEST_SCRIPT_ID, TEST_DEPLOYMENT_ID])
+            if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new Error('Invalid test project or deployment ID.');
           fs.writeFileSync(process.env.HOME + '/.clasprc.json', CLASPRC_JSON, {mode: 0o600});
-          fs.writeFileSync('.clasp.json', JSON.stringify({scriptId: SCRIPT_ID, rootDir: '.'}), {mode: 0o600});
+          fs.writeFileSync('.clasp.json', JSON.stringify({scriptId: TEST_SCRIPT_ID, rootDir: '.'}), {mode: 0o600});
           JS
           clasp push --force
-          echo "Pushed ${GITHUB_SHA:0:7} from ${GITHUB_REF_NAME}. Open the /dev link to test it."
+          clasp update-deployment "$TEST_DEPLOYMENT_ID" --description "Review ${GITHUB_SHA:0:7}"
