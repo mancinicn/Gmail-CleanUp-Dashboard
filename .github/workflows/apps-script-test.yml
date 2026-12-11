@@ -1,0 +1,74 @@
+name: Apps Script test deployment
+
+on:
+  push:
+    branches:
+      - 'review/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: node tests/server.test.js
+      - name: Check browser script syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          scripts = re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', Path('Dashboard.html').read_text(), re.S)
+          Path('/tmp/dashboard-check.js').write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/dashboard-check.js
+
+  deploy-test:
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/review/')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: apps-script-test
+    concurrency:
+      group: apps-script-test
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install pinned clasp
+        run: npm install --global --ignore-scripts @google/clasp@3.4.0
+      - name: Push and redeploy isolated test project
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          TEST_SCRIPT_ID: ${{ secrets.TEST_SCRIPT_ID }}
+          TEST_DEPLOYMENT_ID: ${{ secrets.TEST_DEPLOYMENT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$HOME/.clasprc.json" .clasp.json' EXIT
+          node - <<'JS'
+          const fs = require('fs');
+          const {CLASPRC_JSON, TEST_SCRIPT_ID, TEST_DEPLOYMENT_ID} = process.env;
+          if (!CLASPRC_JSON || !TEST_SCRIPT_ID || !TEST_DEPLOYMENT_ID)
+            throw new Error('Configure all three apps-script-test environment secrets first.');
+          JSON.parse(CLASPRC_JSON);
+          for (const id of [TEST_SCRIPT_ID, TEST_DEPLOYMENT_ID])
+            if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new Error('Invalid test project or deployment ID.');
+          fs.writeFileSync(process.env.HOME + '/.clasprc.json', CLASPRC_JSON, {mode: 0o600});
+          fs.writeFileSync('.clasp.json', JSON.stringify({scriptId: TEST_SCRIPT_ID, rootDir: '.'}), {mode: 0o600});
+          JS
+          clasp push --force
+          clasp update-deployment "$TEST_DEPLOYMENT_ID" --description "Review ${GITHUB_SHA:0:7}"
